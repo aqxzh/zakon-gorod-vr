@@ -29,7 +29,7 @@ async function hear(cb) {
     const rest = 650 - (Date.now() - lastStop); if (rest > 0) await sleep(rest);      /* iPhone не любит запуск сразу после остановки */
     if (id !== sess) return;
     const a = act = { cb, beat: Date.now() };
-    await SR.start({ language: 'ru-RU', maxResults: 3, partialResults: true, popup: false });
+    await SR.start({ language: 'ru-RU', maxResults: 5, partialResults: true, popup: false });
     /* на Android тишина заканчивает слух без всякого события — проверяем сами */
     a.poll = setInterval(async () => { if (act !== a) return clearInterval(a.poll); const s = await SR.isListening().catch(() => ({ listening: false })); if (!s.listening && Date.now() - a.beat > 1500) finish(a, 'end'); }, 1000);
   } catch (e) { if (id === sess) { act = null; lastStop = Date.now(); cb.end(/permission|denied/i.test(String(e && e.message)) ? 'denied' : 'err'); } }
@@ -40,7 +40,7 @@ function stopHear() { sess++; if (!act) return; clearInterval(act.poll); act = n
 if (Capacitor.isNativePlatform()) {
   window.ZGNative = {
     platform: Capacitor.getPlatform(), hear, stopHear,
-    say: t => TTS.speak({ text: t, lang: 'ru-RU', rate: 1.0, pitch: 1.0, volume: 1.0, category: 'playback' }),
+    say: (t, rate, vol) => TTS.speak({ text: t, lang: 'ru-RU', rate: rate || 1.0, pitch: 1.0, volume: vol || 1.0, category: 'playback' }),
     hush: () => quiet(TTS.stop()),
     awake: v => quiet(v ? KeepAwake.keepAwake() : KeepAwake.allowSleep()),
     landscape: v => { quiet(v ? SystemBars.hide() : SystemBars.show()); return quiet(v ? ScreenOrientation.lock({ orientation: 'landscape' }) : ScreenOrientation.unlock()); },
