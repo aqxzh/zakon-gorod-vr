@@ -94,6 +94,14 @@ const VRVoice = (() => {
     for (const x of subs) { if (min && x.m !== min && loose) continue; const ks = x.ks || (x.ks = norm(x.name).split(/[\s-]+/).filter(w => w.length > 3).map(stem)), hit = ks.filter(k => q.some(w => w === k || (k.length >= 5 && w.length >= 5 && (w.startsWith(k) || k.startsWith(w))))).length, sc = hit / ks.length + (x.m === min ? .25 : 0); if (hit && (loose ? hit / ks.length >= .34 : hit >= 2 && hit === ks.length && q.length <= ks.length + 2) && (!best || sc > best.sc)) best = { id: x.id, sc }; }
     return best;
   }
+  /* назвали саму подсферу — целиком или одним её словом («банкротство», «миграция», «оружие»): это этаж, а не поиск закона */
+  const NAV = /^(покаж|откр|перейд|перейт|лет|полет|пойд|ид|включ|хоч|давай|раздел|тем|этаж|подсфер|сам|туда|что|где|про|на|в|к|о|об|и|у)/;
+  function nameSub(subs, t, min, weakOnly) {
+    const q = t.split(/[\s-]+/).filter(w => w && !STOP.has(w) && !(NAV.test(w) && w.length < 9 && !subs.some(x => norm(x.name).split(/[\s-]+/).includes(w)))).map(stem); if (!q.length || q.length > 5 || q.length === 1 && /^город/.test(q[0])) return null;
+    const eq = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b) || b.startsWith(a))), c = [];
+    for (const x of subs) { const ks = x.kn || (x.kn = norm(x.name).split(/[\s-]+/).filter(w => w.length > 1 && !STOP.has(w) && w !== 'и').map(stem)); if (!q.every(w => ks.some(k => eq(k, w)))) continue; const cov = ks.filter(k => q.some(w => eq(k, w))).length / ks.length; if (cov < .99 && (weakOnly || q.some(w => w.length < 3 || /^(бизнес|данн|разов|развит|внутренн|внешн|гражданск|физич|государств)/.test(w)))) continue; c.push({ id: x.id, sc: cov + (x.m === min ? .3 : 0) }); }
+    c.sort((a, b) => b.sc - a.sc); return c.length && !(c[1] && c[1].sc === c[0].sc) ? c[0] : null;
+  }
   const content = t => t.split(' ').filter(w => w && !STOP.has(w) && (w.length > 1 || /\d/.test(w)));
 
   /* поиск законов по словам: каждое слово должно найтись в названии или метках */
@@ -312,6 +320,8 @@ const VRVoice = (() => {
   function rules(raw, ctx) {
     const t = norm(raw); if (!t) return { act: 'none' };
     const has = r => T(r).test(t), words = t.split(' '), n = words.length;
+    if (!has('меню') && has('^((ну|а|и|так|давай|давайте|хочу|я|мне|пожалуйста|покажи|открой|перейди|перейти|перейдем|иди|пойдем|верни|вернись|вернуться|вернемся|обратно|назад|лети|летим|полетели|включи|выйди|на|в|к|во|экран|страниц[ауе]|сам(ая|ую|ое|ой)) )*(главн(ая|ую|ой|ый|ое|ого|ому|о|а|ые|ых)|главна я|глав на я|глав ная|славн(ая|ую|ое)|гла(в|вна)|домой|дом|началу?)( (страниц[ауые]|экран|город|пожалуйста|давай))*$') && !has('^(сам(ое|ая|ой)|дом|начал|а|и) ?$|^(покажи |открой |хочу )?(мне )?сам(ое|ой|ая|ую) ')) return { act: 'home' };
+    if (has('^(покажи |какие |открой )?(самые )?(главн|важн)(ые|ых) (закон|нпа|акт)[а-яы]*$')) return { act: 'first' };
     const verbFind = has('(^| )(най|поищ|ищи|искать|поиск|отыщ)'), aboutLaw = has('закон[а-я]* (о|об|обо|про|по|насчет)( |$)') || has('(^| )(про|насчет) ');
 
     /* — режим очков и звук — */
@@ -335,6 +345,7 @@ const VRVoice = (() => {
         const m = t.match(/(?:^| )(\d)(?:-?[а-я]{0,3})?(?: |$)/); let k = m ? +m[1] : 0; if (!k) for (const w of words) { for (const [r, i] of ORD.concat([['седьм', 7]])) if (w.startsWith(r)) k = i; if (CARD[w]) k = CARD[w]; }
         if (k) return { act: 'lift', n: k, m: fm };
       }
+      if (ctx.subs && !verbFind && !aboutLaw && !has('проблем|откуда|почему|зачем|сколько|ошиб|устар|спорн|противореч|закон|кодекс|что есть|(^| )(день|ночь)( |$)')) { const x = nameSub(ctx.subs, t, ctx.min || null, !!(fm || findDir(t))); if (x) return { act: 'sub', id: x.id }; }
       if (ctx.subs) { const x = findSub(ctx.subs, t, fm || (ctx.min || null), stairs || has('(^| )(тем[аеуы]|раздел)( |$)')); if (x) return { act: 'sub', id: x.id }; }
       if (stairs || has('как(ие|ая) (тут |здесь |там |у них |внутри )*(тем|раздел)|(покажи|открой|список) (мне )?(тем[ыу]|темы внутри|разделы)( |$)|что внутри|из чего состоит')) { if (!/(что (такое|значит)|зачем|почему|сколько)/.test(t)) return { act: 'floors', m: fm }; }
       if (has('(^| )(войди|войти|войдем|зайди|зайти|зайдем|заходи|заходим|внутрь|вовнутрь)( |$)')) return { act: 'enter', m: fm };

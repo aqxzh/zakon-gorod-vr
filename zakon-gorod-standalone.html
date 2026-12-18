@@ -841,6 +841,14 @@ const VRVoice = (() => {
     for (const x of subs) { if (min && x.m !== min && loose) continue; const ks = x.ks || (x.ks = norm(x.name).split(/[\s-]+/).filter(w => w.length > 3).map(stem)), hit = ks.filter(k => q.some(w => w === k || (k.length >= 5 && w.length >= 5 && (w.startsWith(k) || k.startsWith(w))))).length, sc = hit / ks.length + (x.m === min ? .25 : 0); if (hit && (loose ? hit / ks.length >= .34 : hit >= 2 && hit === ks.length && q.length <= ks.length + 2) && (!best || sc > best.sc)) best = { id: x.id, sc }; }
     return best;
   }
+  /* назвали саму подсферу — целиком или одним её словом («банкротство», «миграция», «оружие»): это этаж, а не поиск закона */
+  const NAV = /^(покаж|откр|перейд|перейт|лет|полет|пойд|ид|включ|хоч|давай|раздел|тем|этаж|подсфер|сам|туда|что|где|про|на|в|к|о|об|и|у)/;
+  function nameSub(subs, t, min, weakOnly) {
+    const q = t.split(/[\s-]+/).filter(w => w && !STOP.has(w) && !(NAV.test(w) && w.length < 9 && !subs.some(x => norm(x.name).split(/[\s-]+/).includes(w)))).map(stem); if (!q.length || q.length > 5 || q.length === 1 && /^город/.test(q[0])) return null;
+    const eq = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b) || b.startsWith(a))), c = [];
+    for (const x of subs) { const ks = x.kn || (x.kn = norm(x.name).split(/[\s-]+/).filter(w => w.length > 1 && !STOP.has(w) && w !== 'и').map(stem)); if (!q.every(w => ks.some(k => eq(k, w)))) continue; const cov = ks.filter(k => q.some(w => eq(k, w))).length / ks.length; if (cov < .99 && (weakOnly || q.some(w => w.length < 3 || /^(бизнес|данн|разов|развит|внутренн|внешн|гражданск|физич|государств)/.test(w)))) continue; c.push({ id: x.id, sc: cov + (x.m === min ? .3 : 0) }); }
+    c.sort((a, b) => b.sc - a.sc); return c.length && !(c[1] && c[1].sc === c[0].sc) ? c[0] : null;
+  }
   const content = t => t.split(' ').filter(w => w && !STOP.has(w) && (w.length > 1 || /\d/.test(w)));
 
   /* поиск законов по словам: каждое слово должно найтись в названии или метках */
@@ -1059,6 +1067,8 @@ const VRVoice = (() => {
   function rules(raw, ctx) {
     const t = norm(raw); if (!t) return { act: 'none' };
     const has = r => T(r).test(t), words = t.split(' '), n = words.length;
+    if (!has('меню') && has('^((ну|а|и|так|давай|давайте|хочу|я|мне|пожалуйста|покажи|открой|перейди|перейти|перейдем|иди|пойдем|верни|вернись|вернуться|вернемся|обратно|назад|лети|летим|полетели|включи|выйди|на|в|к|во|экран|страниц[ауе]|сам(ая|ую|ое|ой)) )*(главн(ая|ую|ой|ый|ое|ого|ому|о|а|ые|ых)|главна я|глав на я|глав ная|славн(ая|ую|ое)|гла(в|вна)|домой|дом|началу?)( (страниц[ауые]|экран|город|пожалуйста|давай))*$') && !has('^(сам(ое|ая|ой)|дом|начал|а|и) ?$|^(покажи |открой |хочу )?(мне )?сам(ое|ой|ая|ую) ')) return { act: 'home' };
+    if (has('^(покажи |какие |открой )?(самые )?(главн|важн)(ые|ых) (закон|нпа|акт)[а-яы]*$')) return { act: 'first' };
     const verbFind = has('(^| )(най|поищ|ищи|искать|поиск|отыщ)'), aboutLaw = has('закон[а-я]* (о|об|обо|про|по|насчет)( |$)') || has('(^| )(про|насчет) ');
 
     /* — режим очков и звук — */
@@ -1082,6 +1092,7 @@ const VRVoice = (() => {
         const m = t.match(/(?:^| )(\d)(?:-?[а-я]{0,3})?(?: |$)/); let k = m ? +m[1] : 0; if (!k) for (const w of words) { for (const [r, i] of ORD.concat([['седьм', 7]])) if (w.startsWith(r)) k = i; if (CARD[w]) k = CARD[w]; }
         if (k) return { act: 'lift', n: k, m: fm };
       }
+      if (ctx.subs && !verbFind && !aboutLaw && !has('проблем|откуда|почему|зачем|сколько|ошиб|устар|спорн|противореч|закон|кодекс|что есть|(^| )(день|ночь)( |$)')) { const x = nameSub(ctx.subs, t, ctx.min || null, !!(fm || findDir(t))); if (x) return { act: 'sub', id: x.id }; }
       if (ctx.subs) { const x = findSub(ctx.subs, t, fm || (ctx.min || null), stairs || has('(^| )(тем[аеуы]|раздел)( |$)')); if (x) return { act: 'sub', id: x.id }; }
       if (stairs || has('как(ие|ая) (тут |здесь |там |у них |внутри )*(тем|раздел)|(покажи|открой|список) (мне )?(тем[ыу]|темы внутри|разделы)( |$)|что внутри|из чего состоит')) { if (!/(что (такое|значит)|зачем|почему|сколько)/.test(t)) return { act: 'floors', m: fm }; }
       if (has('(^| )(войди|войти|войдем|зайди|зайти|зайдем|заходи|заходим|внутрь|вовнутрь)( |$)')) return { act: 'enter', m: fm };
@@ -5580,6 +5591,7 @@ VR = (() => {
     }
     if (ui.main) ui.main.low = !!v.low;
     caption(FL && FL.slide ? '' : FL ? (FL.pl.t ? FL.pl.t.m.short : FL.pl.d ? FL.pl.d.name : 'Главная') : v.cap || '', FL ? FL.dur : v.cap ? 6 : 0); sides();
+    if (how !== 'same') { G.calm = 2.5; G.off = null; G.offT = 0; }
     drawMenu(); G.cool = how === 'same' ? .55 : 1; G.from = H.dir ? H.dir.clone() : null; G.key = null; G.hold = 0;
     /* при переходе — одна короткая фраза; законы, списки и кнопки молчат */
     V.hello = greet(s, how); if (V.st === 'sleep' && V.want) { V.quiet = 0; vset('wait'); again(300); }      /* любой переход будит микрофон */
@@ -5865,6 +5877,10 @@ VR = (() => {
   }
   function gaze(dt) {
     const t = look(); G.now = t;
+    /* Прилетели — сначала можно спокойно оглядеться. То, на что взгляд упал сам, не открывается, пока его не отвели и не посмотрели снова */
+    if (FL || ui.lifting || fadeTo || worldFade > .3) { G.calm = 2.5; G.off = null; G.offT = 0; }
+    const far = t.key && !t.p; if (G.calm > 0) { G.calm -= dt; if (far) G.off = t.key; } else if (G.off) { if (t.key === G.off) { G.offOut = 0; if ((G.offT = (G.offT || 0) + dt) > 4.5 && !G.offSaid) { G.offSaid = 1; caption('Чтобы открыть, отведите взгляд и посмотрите снова', 3.5); } } else if ((G.offOut = (G.offOut || 0) + dt) > .3) { G.off = null; G.offT = 0; } }
+    const rest = far && (G.calm > 0 || t.key === G.off);
     ui.box.visible = !!t.t; if (t.t) { const b = t.t; ui.box.position.set(b.x, b.h / 2, b.z); ui.box.rotation.y = -b.rot; ui.box.scale.set(b.w * 1.04, b.h * 1.02, b.d * 1.04); }
     ui.fr.visible = !!t.cell; if (t.cell) { const c = t.cell; ui.fr.position.set(c.x, c.y, c.z); ui.fr.rotation.y = Math.atan2(c.nx, c.nz); ui.fr.scale.set(c.w * 1.15, c.h * 1.1, 1); }
     ui.hov.visible = !!t.hit; if (t.hit) { const p = t.p, r = t.hit; ui.hov.scale.set(r.w * M_PX, r.h * M_PX, 1); ui.hov.position.set((r.x + r.w / 2) * M_PX - p.w / 2, p.h / 2 - (r.y + r.h / 2) * M_PX, .002).applyEuler(p.me.rotation).add(p.me.position); ui.hov.rotation.copy(p.me.rotation); }
@@ -5875,7 +5891,7 @@ VR = (() => {
     const idle = clock < 2.5 || (H.raw && !H.side); if (idle) { G.from = H.dir.clone(); G.wait = 0; }
     G.cool = Math.max(0, G.cool - dt);
     if (G.from && H.dir.angleTo(G.from) > 2.5 * D2R) G.from = null; /* карточка открылась прямо под взглядом — ждём, пока человек шевельнёт головой: само ничего не нажимается */ if (!G.from) G.wait = 0;
-    if (t.key && t.key === G.key) { G.lost = 0; if (!idle && !G.cool && !G.from) G.hold += dt; }
+    if (t.key && t.key === G.key) { G.lost = 0; if (rest) G.hold = 0; else if (!idle && !G.cool && !G.from) G.hold += dt; }
     else if (G.key && (G.lost += dt) < .18) { /* моргание и дрожь не сбрасывают кружок */ }
     else { G.key = t.key || null; G.hold = 0; G.lost = 0; G.t = t.key ? t : null; if (t.key) label(t.mute ? '' : t.p ? t.b.tip || '' : t.label || '', t.p ? '' : t.sub, t.subc); }
     if (t.key === G.key && t.key) G.t = t;
@@ -6024,7 +6040,7 @@ VR = (() => {
   function greet(s, how) {
     if (C.quiet || !C.sound || how === 'same') return null; const id = s.s + (s.d ? s.d.id : s.t ? s.t.mk : '') + (s.f == null ? '' : s.f), again1 = V.intro[id]; V.intro[id] = 1;
     if (s.s === 'dir') return again1 ? s.d.name + '.' : `${s.d.name}. ${dirCount(s.d)}.`;
-    if (s.s === 'in') { const so = s.t.subs[s.f]; return again1 ? so.name + '.' : `${so.name}. ${zak(so.n)}.`; }
+    if (s.s === 'in') { const so = s.t.subs[s.f]; const first = !V.intro.sheets; V.intro.sheets = 1; return again1 ? so.name + '.' : `${so.name}. ${zak(so.n)}.` + (first ? ' Посмотрите на лист, и закон откроется.' : ''); }
     if (s.s === 'house') return again1 || how === 'back' ? null : `${s.t.m.short}. ${zak(s.t.n)}.`;
     return INTRO[s.s] ? TITLES[s.s] + '.' + (again1 ? '' : ' ' + INTRO[s.s]) : null;
   }

@@ -731,6 +731,7 @@ VR = (() => {
     }
     if (ui.main) ui.main.low = !!v.low;
     caption(FL && FL.slide ? '' : FL ? (FL.pl.t ? FL.pl.t.m.short : FL.pl.d ? FL.pl.d.name : 'Главная') : v.cap || '', FL ? FL.dur : v.cap ? 6 : 0); sides();
+    if (how !== 'same') { G.calm = 2.5; G.off = null; G.offT = 0; }
     drawMenu(); G.cool = how === 'same' ? .55 : 1; G.from = H.dir ? H.dir.clone() : null; G.key = null; G.hold = 0;
     /* при переходе — одна короткая фраза; законы, списки и кнопки молчат */
     V.hello = greet(s, how); if (V.st === 'sleep' && V.want) { V.quiet = 0; vset('wait'); again(300); }      /* любой переход будит микрофон */
@@ -1016,6 +1017,10 @@ VR = (() => {
   }
   function gaze(dt) {
     const t = look(); G.now = t;
+    /* Прилетели — сначала можно спокойно оглядеться. То, на что взгляд упал сам, не открывается, пока его не отвели и не посмотрели снова */
+    if (FL || ui.lifting || fadeTo || worldFade > .3) { G.calm = 2.5; G.off = null; G.offT = 0; }
+    const far = t.key && !t.p; if (G.calm > 0) { G.calm -= dt; if (far) G.off = t.key; } else if (G.off) { if (t.key === G.off) { G.offOut = 0; if ((G.offT = (G.offT || 0) + dt) > 4.5 && !G.offSaid) { G.offSaid = 1; caption('Чтобы открыть, отведите взгляд и посмотрите снова', 3.5); } } else if ((G.offOut = (G.offOut || 0) + dt) > .3) { G.off = null; G.offT = 0; } }
+    const rest = far && (G.calm > 0 || t.key === G.off);
     ui.box.visible = !!t.t; if (t.t) { const b = t.t; ui.box.position.set(b.x, b.h / 2, b.z); ui.box.rotation.y = -b.rot; ui.box.scale.set(b.w * 1.04, b.h * 1.02, b.d * 1.04); }
     ui.fr.visible = !!t.cell; if (t.cell) { const c = t.cell; ui.fr.position.set(c.x, c.y, c.z); ui.fr.rotation.y = Math.atan2(c.nx, c.nz); ui.fr.scale.set(c.w * 1.15, c.h * 1.1, 1); }
     ui.hov.visible = !!t.hit; if (t.hit) { const p = t.p, r = t.hit; ui.hov.scale.set(r.w * M_PX, r.h * M_PX, 1); ui.hov.position.set((r.x + r.w / 2) * M_PX - p.w / 2, p.h / 2 - (r.y + r.h / 2) * M_PX, .002).applyEuler(p.me.rotation).add(p.me.position); ui.hov.rotation.copy(p.me.rotation); }
@@ -1026,7 +1031,7 @@ VR = (() => {
     const idle = clock < 2.5 || (H.raw && !H.side); if (idle) { G.from = H.dir.clone(); G.wait = 0; }
     G.cool = Math.max(0, G.cool - dt);
     if (G.from && H.dir.angleTo(G.from) > 2.5 * D2R) G.from = null; /* карточка открылась прямо под взглядом — ждём, пока человек шевельнёт головой: само ничего не нажимается */ if (!G.from) G.wait = 0;
-    if (t.key && t.key === G.key) { G.lost = 0; if (!idle && !G.cool && !G.from) G.hold += dt; }
+    if (t.key && t.key === G.key) { G.lost = 0; if (rest) G.hold = 0; else if (!idle && !G.cool && !G.from) G.hold += dt; }
     else if (G.key && (G.lost += dt) < .18) { /* моргание и дрожь не сбрасывают кружок */ }
     else { G.key = t.key || null; G.hold = 0; G.lost = 0; G.t = t.key ? t : null; if (t.key) label(t.mute ? '' : t.p ? t.b.tip || '' : t.label || '', t.p ? '' : t.sub, t.subc); }
     if (t.key === G.key && t.key) G.t = t;
@@ -1175,7 +1180,7 @@ VR = (() => {
   function greet(s, how) {
     if (C.quiet || !C.sound || how === 'same') return null; const id = s.s + (s.d ? s.d.id : s.t ? s.t.mk : '') + (s.f == null ? '' : s.f), again1 = V.intro[id]; V.intro[id] = 1;
     if (s.s === 'dir') return again1 ? s.d.name + '.' : `${s.d.name}. ${dirCount(s.d)}.`;
-    if (s.s === 'in') { const so = s.t.subs[s.f]; return again1 ? so.name + '.' : `${so.name}. ${zak(so.n)}.`; }
+    if (s.s === 'in') { const so = s.t.subs[s.f]; const first = !V.intro.sheets; V.intro.sheets = 1; return again1 ? so.name + '.' : `${so.name}. ${zak(so.n)}.` + (first ? ' Посмотрите на лист, и закон откроется.' : ''); }
     if (s.s === 'house') return again1 || how === 'back' ? null : `${s.t.m.short}. ${zak(s.t.n)}.`;
     return INTRO[s.s] ? TITLES[s.s] + '.' + (again1 ? '' : ' ' + INTRO[s.s]) : null;
   }
