@@ -4798,7 +4798,7 @@ window.__kv = { st, WK, cam, camT, pause: v => { PAUSED = v; }, draw: () => draw
    панели → экраны → взгляд → голос → джойстик → кадр. */
 VR = (() => {
   /* ——— настройки: хранятся на телефоне ——— */
-  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 1.5, lens: true, voice: true, sound: true, seen: false, taught: false, taught2: false, fly: true };
+  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 1.5, lens: true, voice: true, sound: true, quiet: false, seen: false, taught: false, taught2: false, fly: true };
   let C = { ...DEF };
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
@@ -5057,7 +5057,7 @@ VR = (() => {
     const W = sp.w || PW, iw = W - PAD * 2, ops = [], hits = [], texts = []; let y = sp.pad == null ? 40 : sp.pad;
     const para = (t, s, w, c, max, x, width) => { const ls = wrapT(t, s, w, width || iw, max), lh = Math.round(s * 1.26); ls.forEach((l, i) => { const yy = y + i * lh + s * .86; ops.push(g => { g.font = font(s, w); g.fillStyle = c; g.textAlign = 'left'; g.fillText(l, x == null ? PAD : x, yy); }); }); texts.push(ls.join(' ')); y += ls.length * lh; };
     const btn = (b, x, yy, w, h, s) => {
-      let size = s || 42; const fits = z => { meas.font = font(z, 600); return meas.measureText(b.t).width <= w - 24; }; if (!b.two) while (size > 35 && !fits(size)) size--; const ls = wrapT(b.t, size, 600, w - 24, b.two || !fits(size) ? 2 : 1), lh = size * 1.14;
+      let size = s || 42; const fits = z => { meas.font = font(z, 600); return meas.measureText(b.t).width <= w - (s && s < 37 ? 14 : 24); }; if (!b.two) while (size > (s && s < 37 ? 32 : 35) && !fits(size)) size--; const ls = wrapT(b.t, size, 600, w - (s && s < 37 ? 14 : 24), b.two || !fits(size) ? 2 : 1), lh = size * 1.14;
       ops.push(g => {
         rr(g, x, yy, w, h, 20); g.fillStyle = b.off ? COL.off : b.on || b.pri ? COL.pri : COL.btn; g.fill();
         if (b.on) { g.lineWidth = 5; g.strokeStyle = '#d8e8f7'; g.stroke(); }
@@ -5070,13 +5070,14 @@ VR = (() => {
       if (!b) continue;
       if (b.k === 'kick') para(b.t, 38, 600, b.c || COL.sub, b.max || 1);
       else if (b.k === 'title') { para(b.t, b.s || 60, 600, COL.tx, b.max || 4); y += 8; }
-      else if (b.k === 'line') para(b.t, b.s || 42, b.w || 400, b.c || COL.tx, b.max || 3);
+      else if (b.k === 'line') para(b.t, b.fit ? (z => { for (meas.font = font(z, b.w); z > b.fit && meas.measureText(b.t).width > iw;) meas.font = font(--z, b.w); return z; })(b.s) : b.s || 42, b.w || 400, b.c || COL.tx, b.max || 3);
       else if (b.k === 'kv') { meas.font = font(40, 400); const kw = 246; const y1 = y; ops.push(g => { g.font = font(40, 400); g.fillStyle = COL.sub; g.textAlign = 'left'; g.fillText(b.n, PAD, y1 + 40 * .86); }); texts.push(b.n); para(b.t, 40, 600, COL.tx, b.max || 2, PAD + kw, iw - kw); y += 6; }
       else if (b.k === 'gap') y += b.h;
       else if (b.k === 'bar') {                          /* сколько красных, жёлтых и обычных окон — одной полосой и словами */
         const tot = b.v.reduce((a, v) => a + v, 0) || 1, y1 = y + 8, cl = [COL.r[3], COL.r[2], '#dfe4ea'], nm = ['К проверке', 'С замечаниями', 'Без проблем'], sh = b.v.filter(Boolean).length > 2 ? ['К проверке', 'Замечания', 'Без проблем'] : nm;
         const it = b.v.map((v, i) => ({ v, c: cl[i], t: `${sh[i]} ${v}` })).filter(x => x.v);
-        ops.push(g => { let x = PAD; it.forEach((q, i) => { const w = Math.max(14, iw * q.v / tot - 4); g.fillStyle = q.c; g.fillRect(x, y1, Math.min(w, PAD + iw - x), 18); x += iw * q.v / tot; }); let tx = PAD; g.font = font(38, 600); g.textAlign = 'left'; it.forEach(q => { g.fillStyle = q.c; g.beginPath(); g.arc(tx + 10, y1 + 51, 9, 0, 6.2832); g.fill(); g.fillStyle = COL.tx; g.fillText(q.t, tx + 28, y1 + 64); tx += g.measureText(q.t).width + 58; }); });
+        if (b.sm) { ops.push(g => { let x = PAD; it.forEach(q => { const w = Math.max(12, iw * q.v / tot - 4); g.fillStyle = q.c; g.fillRect(x, y1, Math.min(w, PAD + iw - x), 12); x += iw * q.v / tot; }); }); y += 28; continue; }
+        ops.push(g => { let x = PAD; it.forEach((q, i) => { const w = Math.max(14, iw * q.v / tot - 4); g.fillStyle = q.c; g.fillRect(x, y1, Math.min(w, PAD + iw - x), 18); x += iw * q.v / tot; }); let tx = PAD, z = 38; const wd = () => { g.font = font(z, 600); return it.reduce((a, q) => a + g.measureText(q.t).width + 58, -30); }; while (z > 31 && wd() > iw) z--; g.font = font(z, 600); g.textAlign = 'left'; it.forEach(q => { g.fillStyle = q.c; g.beginPath(); g.arc(tx + 10, y1 + 51, 9, 0, 6.2832); g.fill(); g.fillStyle = COL.tx; g.fillText(q.t, tx + 26, y1 + 64); tx += g.measureText(q.t).width + 58; }); });
         it.forEach((q, i) => texts.push(q.t, `${nm[b.v.indexOf(q.v)]} ${q.v}`)); y += 84;
       } else if (b.k === 'hint') { y += 4; ops.push((y0 => g => { g.fillStyle = COL.r[0]; g.beginPath(); g.arc(PAD + 8, y0 + 22, 7, 0, 6.2832); g.fill(); })(y)); para(b.t, 36, 400, COL.sub, 2, PAD + 28, iw - 28); }
       else if (b.k === 'prob') {
@@ -5313,8 +5314,8 @@ VR = (() => {
   function sideGo(k) { const a = neighbours(); if (!a.length) { const t = G.now && G.now.t; return t ? openHouse(t) : show({ s: 'dir', d: DIRS[0] }); } goNb(a.find(x => x.side === k) || a[0]); }
   function sides() {
     ui.side.forEach(kill); ui.side = []; if (!ui.main || ui.modal || FL || !cur || !/^(house|dir)$/.test(cur.s)) return;
-    neighbours().forEach(n => { const nm = n.t ? n.t.m.short : n.d.name, go = () => goNb(n), p = panel({ w: 400, pad: 20, order: 1009, b: [{ k: 'line', t: nm, s: 38, w: 600, max: 3 }, { k: 'line', t: n.side < 0 ? (n.t ? '‹ дом слева' : '‹ район слева') : (n.t ? 'дом справа ›' : 'район справа ›'), s: 36, c: COL.sub }] }, ui.main.yaw - n.side * 36 * D2R, -13 * D2R, ui.main.d);
-      p.off = -n.side * 36 * D2R; p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.t ? 'Перелететь к этому дому' : 'Перелететь в этот район' } }]; ui.side.push(p); });
+    neighbours().forEach(n => { const nm = n.t ? n.t.m.short : n.d.name, go = () => goNb(n), p = panel({ w: 310, pad: 16, order: 1009, b: [{ k: 'line', t: nm, s: 35, w: 600, max: 3 }, { k: 'line', t: n.side < 0 ? (n.t ? '‹ дом' : '‹ район') : (n.t ? 'дом ›' : 'район ›'), s: 35, c: COL.sub }] }, ui.main.yaw - n.side * 25.5 * D2R, -13 * D2R, ui.main.d);
+      p.off = -n.side * 25.5 * D2R; p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.t ? 'Перелететь к этому дому' : 'Перелететь в этот район' } }]; ui.side.push(p); });
   }
 
   /* ═══ экраны ═══ */
@@ -5328,7 +5329,8 @@ VR = (() => {
     ui.modal = false;
     if (v.b) {
       const y = how === 'same' && ui.yaw != null ? ui.yaw : H.q ? H.yaw : 0; ui.yaw = y; ui.modal = !v.low;
-      ui.main = panel({ b: v.b }, y, (v.low ? -15.5 : 4) * D2R, NEARD[C.near]);
+      ui.main = panel(v.low && s.s !== 'guide' ? { b: v.b, w: 680, pad: 20 } : { b: v.b }, y, (v.low ? -15.5 : 4) * D2R, NEARD[C.near]);
+      if (v.low && s.s !== 'guide') { ui.main.d *= 1.1; put(ui.main); }            /* плашка района и дома — вспомогательная, поэтому меньше карточек */
       if (how === 'same') ui.main.a = .6;
       /* очень высокую карточку отодвигаем, чтобы не задирать голову: вся она помещается в 46° */
       const far = ui.main.h / 2 / Math.tan(23 * D2R); if (far > ui.main.d) { ui.main.d = far; put(ui.main); }
@@ -5338,8 +5340,8 @@ VR = (() => {
     if (ui.main) ui.main.low = !!v.low;
     caption(FL ? (FL.pl.t ? FL.pl.t.m.short : FL.pl.d ? FL.pl.d.name : 'Главная') : v.cap || '', FL ? FL.dur : v.cap ? 6 : 0); sides();
     showCur(); G.cool = how === 'same' ? .55 : 1; G.from = H.dir ? H.dir.clone() : null; G.key = null; G.hold = 0;
-    /* раздел сам представляется один раз за вход в очки, дальше — только по просьбе */
-    const it = INTRO[s.s]; if (it && !V.intro[s.s]) { V.intro[s.s] = 1; V.hello = s.s; }
+    /* при переходе — одна короткая фраза; законы, списки и кнопки молчат */
+    V.hello = greet(s, how);
     if (s.s === 'guide') V.wantTell = 1;
   }
   function showCur() {
@@ -5406,7 +5408,7 @@ VR = (() => {
     dir: ['Район — это сфера', 'Город разделён на пять сфер. В каждом районе стоят дома ведомств этой сферы.'],
   };
   const lawsOf = t => t.subs.flatMap(x => x.laws), num = (ids, f) => ids.filter(id => FLT[f].f(LAW[id])).length;
-  const bar3 = ids => { const a = num(ids, '3'), b = num(ids, '2'); return { k: 'bar', v: [a, b, ids.length - a - b] }; };
+  const bar3 = (ids, sm) => { const a = num(ids, '3'), b = num(ids, '2'); return { k: 'bar', v: [a, b, ids.length - a - b], sm }; };
   const say3 = ids => { const a = num(ids, '3'), b = num(ids, '2'); return a ? `К проверке ${a}` : b ? `С замечаниями ${b}` : `Без проблем ${ids.length}`; };
   const card = a => show({ s: 'ans', a });
   const ALLIDS = () => LAW.filter(l => l._sub).map(l => l.id);
@@ -5463,6 +5465,7 @@ VR = (() => {
     card({ title: 'Общая картина', blocks: [{ k: 'line', t: zak(ids.length) + ', ' + TOWERS.length + ' дома', w: 600 }, { k: 'gap', h: 6 }, bar3(ids), { k: 'gap', h: 14 }, { k: 'line', t: `Больше всего проблем: ${top.m.short}, ${top.risky} из ${top.n}.`, max: 2 }, { k: 'line', t: `Замечаний нет совсем у ${clean} ведомств.`, max: 2 }], btns: [B('bad', 'Где проблемы', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'max' }))], say: `Общая картина. ${zak(ids.length)}. К проверке ${num(ids, '3')}. Больше всего проблем: ${top.m.short}` });
   }
   function gloss(k) { const g = GL[k] || GL.city; card({ kick: 'Что это значит', title: g[0], lines: [g[1]], big: 1, btns: g[2] ? [B('go', g[2], g[3])] : [], say: g[0] + '. ' + g[1].split(/(?<=\.)\s/).slice(0, 2).join(' ') }); }
+  const dirCount = d => `${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')}, ${zak(d.n)}`;
   const IDEAS = [['Где больше всего проблем?', 'Где порядок?', 'У кого больше всего законов?', 'Какая общая картина?', 'Найди коллизии'], ['Что значит красное окно?', 'Почему «предварительно»?', 'Самая проблемная сфера', 'Сравни Минфин и Минюст', 'Найди про пенсии']];
   /* экскурсия: шесть остановок, на каждой — одна мысль */
   function guideStep(n) {
@@ -5480,12 +5483,12 @@ VR = (() => {
 
   const SCREENS = {
     city: () => { law = null; list = null; return {}; },
-    dir: s => { const d = s.d, ids = d.towers.flatMap(lawsOf); law = null; return { low: true, dir: d, b: [{ k: 'title', t: d.name, s: 54, max: 1 }, { k: 'line', t: `${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')}, ${zak(ids.length)}`, s: 40, c: COL.sub, max: 1 }, { k: 'gap', h: 10 }, { k: 'btns', s: 40, l: [tb(), B('list', 'Список домов', () => show({ s: 'mins', d, p: 0 }), { fr: 1.2 }), bk({ fr: .8 })] }] }; },
+    dir: s => { const d = s.d, ids = d.towers.flatMap(lawsOf); law = null; return { low: true, dir: d, b: [{ k: 'line', t: d.name, s: 41, w: 600, max: 1, fit: 35 }, { k: 'line', t: dirCount(d), s: 35, c: COL.sub, max: 1 }, { k: 'gap', h: 4 }, { k: 'btns', s: 35, h: 66, l: [B('list', 'Список домов', () => show({ s: 'mins', d, p: 0 }), { fr: 1.4 }), bk()] }] }; },
     house: s => {
       const t = s.t, all = lawsOf(t), bad = all.filter(id => LAW[id].risk >= 2).sort((a, b) => LAW[b].risk - LAW[a].risk); law = null;
       if (!list || list.t !== t) list = { ids: all, title: t.m.short, i: -1, t };
-      return { low: true, place: t, b: [{ k: 'title', t: t.m.short, max: 2, s: 54 }, bar3(all), { k: 'gap', h: 8 },
-        { k: 'btns', s: 39, l: [tb({ fr: 1.12 }), bad.length ? B('bad', `Проблемные · ${bad.length}`, () => openList(bad, 'Проблемные · ' + t.m.short, true), { fr: 1.72 }) : B('bad', 'Проблем нет', () => {}, { off: true, fr: 1.35 }), B('all', `Все · ${t.n}`, () => { openList(all, t.m.short); list.t = t; }, { fr: .9 }), bk({ fr: .82 })] }] };
+      return { low: true, place: t, b: [{ k: 'line', t: t.m.short, s: 41, w: 600, max: 2, fit: 35 }, bar3(all, 1), { k: 'gap', h: 4 },
+        { k: 'btns', s: 35, h: 66, l: [bad.length ? B('bad', `Проблем: ${bad.length}`, () => openList(bad, 'Проблемные · ' + t.m.short, true), { fr: 2 }) : B('bad', 'Проблем нет', () => {}, { off: true, fr: 1.8 }), B('all', zak(t.n), () => { openList(all, t.m.short); list.t = t; }, { fr: 1.55 }), bk({ fr: 1.05 })] }] };
     },
     ans: s => { const a = s.a; law = a.keep ? law : null; if (a.rows) list = null;
       return { place: a.place, b: [a.kick ? { k: 'kick', t: a.kick } : null, { k: 'title', t: a.title, max: 3, s: 56 }, ...(a.lines || []).filter(Boolean).map(t => ({ k: 'line', t, s: a.big ? 46 : 42, max: 6 })), a.bar || null, ...(a.blocks || []), { k: 'gap', h: 14 }, ...(a.rows || []).map((x, i) => ({ k: 'row', one: 1, id: 'r' + i, t: x.t, r: x.r, go: x.go })), { k: 'btns', l: [...(a.btns || []), bk()] }], say: a.say }; },
@@ -5544,14 +5547,14 @@ VR = (() => {
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
     help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите дом или тему. Скажите «расскажи», и я расскажу.', s: 40, max: 2 }, { k: 'gap', h: 14 },
-      { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('snd', C.sound ? 'Озвучка: да' : 'Озвучка: нет', () => { C.sound = !C.sound; save(); if (!C.sound) hush(); show(cur, 'same'); }, { rep: 1, tip: 'Рассказ голосом или только текстом' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit, { pri: 1, fr: 1.5 }), bk()] }] }),
+      { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('snd', !C.sound ? 'Голос: нет' : C.quiet ? 'Голос: по просьбе' : 'Голос: кратко', () => { if (!C.sound) { C.sound = true; C.quiet = false; } else if (!C.quiet) C.quiet = true; else C.sound = false; save(); show(cur, 'same'); }, { rep: 1, tip: 'Кратко при переходах, по просьбе или совсем без голоса' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit, { pri: 1, fr: 1.5 }), bk()] }] }),
     menu: () => ({ b: [{ k: 'title', t: 'Меню' }, ...[MENU.slice(0, 2), MENU.slice(2, 4), [MENU[4]]].map(r => ({ k: 'btns', l: r.map(([t, s]) => B('mm' + s, t, () => menuGo(s))).concat(r.length < 2 ? [bk()] : []) }))], say: 'Меню' }),
     tour: s => {
       const v = V.want, S = [
         ['Что это за город', 'Это законы Казахстана. Дом — ведомство, окно — закон.', 'Так сразу видно, где законы устарели, повторяются или спорят друг с другом.'],
         ['Выбирайте взглядом', 'Наведите точку на дом, окно или кнопку и подержите. Внизу заполнится кружок — и откроется.'],
         ['Что значат цвета', 'Красное окно — закон пора проверить. Жёлтое — есть замечание. Светлое — замечаний нет.', 'Цифра над домом — сколько законов пора проверить.'],
-        ['Меню и голос', 'Опустите взгляд — там меню. ' + (v ? 'Голосом назовите дом или тему.' : 'Если двоится, откройте «Глаза».'), 'Голос сам не болтает. Хотите послушать — кнопка «Рассказать».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
+        ['Меню и голос', 'Опустите взгляд — там меню. ' + (v ? 'Голосом назовите дом или тему.' : 'Если двоится, откройте «Глаза».'), 'Голос коротко скажет, куда вы попали. Хотите больше — «Рассказать».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
       const end = () => { C.taught = C.taught2 = true; save(); home(); };
       return { b: [{ k: 'kick', t: `Шаг ${i + 1} из ${n}` }, { k: 'title', t: S[i][0] }, { k: 'line', t: S[i][1], s: 46, max: 4 }, S[i][2] ? { k: 'gap', h: 8 } : null, S[i][2] ? { k: 'line', t: S[i][2], s: 42, c: COL.sub, max: 3 } : null, { k: 'gap', h: 24 },
         { k: 'btns', l: last ? [B('skip', 'В город', end, { pri: 1 })] : [B('go', 'Дальше', () => show({ s: 'tour', i: i + 1 }, 'same'), { pri: 1, fr: 1.4 }), B('skip', 'Пропустить', end)] }], say: `${S[i][0]}. ${S[i][1]}` };
@@ -5758,7 +5761,7 @@ VR = (() => {
     if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide' && cur.s !== 'dir') return note(ui.main ? ui.main.texts[0] : 'Вы на главной'); if (t && t.label) return note(cut(t.label, 10)); return note(place.t ? place.t.m.short : place.d ? place.d.name : 'Вы над городом'); }
     if (a === 'open') { if (V.maybe && now2() - V.maybe.t < 9000) { const m = V.maybe.a; V.maybe = null; return run(m, ''); } const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house') return press('all'); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на дом и скажите «открой»'); }
     if (a === 'mute') { C.sound = false; save(); stopTell(); hush(); return caption('Озвучка выключена', 3); }
-    if (a === 'unmute') { C.sound = true; save(); return note('Озвучка включена'); }
+    if (a === 'unmute') { C.sound = true; C.quiet = false; save(); return note('Озвучка включена'); }
     if (a === 'center') { recenter(); return caption('Вид выровнен', 2); }
     if (a === 'depth' || a === 'near') { const k = a, v = clamp(C[k] + i.d, 0, 2); if (v === C[k]) return note('Дальше некуда'); C[k] = v; save(); optics(); show(cur, 'same'); return note(a === 'depth' ? 'Объём: ' + DEPTHN[v] : 'Карточки: ' + NEARN[v]); }
   }
@@ -5768,6 +5771,13 @@ VR = (() => {
   if (window.speechSynthesis) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} }
   const INTRO = { city: 'Посмотрите на дом или на район — и перелетим туда.', search: 'Можно искать по темам или по министерствам.', filters: 'Выберите сферу и состояние законов.', eyes: 'Если двоится, меняйте «Картинки», пока не сойдётся.', help: 'Здесь обучение, экскурсия и выход.' };
   const TITLES = { city: 'Главная', search: 'Поиск', filters: 'Фильтры', eyes: 'Глаза', help: 'Помощь' };
+  /* первый раз — с пояснением или числом, потом — только название. Возврат к дому и обновление карточки — молча */
+  function greet(s, how) {
+    if (C.quiet || !C.sound || how === 'same') return null; const id = s.s + (s.d ? s.d.id : s.t ? s.t.mk : ''), again1 = V.intro[id]; V.intro[id] = 1;
+    if (s.s === 'dir') return again1 ? s.d.name + '.' : `${s.d.name}. ${dirCount(s.d)}.`;
+    if (s.s === 'house') return again1 || how === 'back' ? null : `${s.t.m.short}. ${zak(s.t.n)}.`;
+    return INTRO[s.s] ? TITLES[s.s] + '.' + (again1 ? '' : ' ' + INTRO[s.s]) : null;
+  }
   const tb = o => B('tell', 'Рассказать', tell, { pri: 1, rep: 1, ...(o || {}) });
   /* ——— «Рассказать»: о том, что сейчас перед глазами. Каждая фраза видна строкой внизу ——— */
   function story() {
@@ -5866,7 +5876,7 @@ VR = (() => {
     if (FL) flyStep(dt);
     H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
     /* представиться или рассказать — когда уже прилетели */
-    if (!FL && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const k = V.hello; V.hello = null; if (k === 'city') caption(`${TITLES[k]}. ${INTRO[k]}`, 7); if (C.sound) say(`${TITLES[k]}. ${INTRO[k]}`); } }
+    if (!FL && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
     /* переход: город мягко гаснет и загорается уже на новом месте; карточка при этом не дёргается */
     if (worldFade !== fadeTo) { worldFade = fadeTo ? Math.min(1, worldFade + dt * fadeV) : Math.max(0, worldFade - dt * fadeV * .75); if (worldFade >= 1 && fadeTo) { const cb = fadeCb; fadeCb = null; if (cb) cb(); fadeTo = 0; } }
     const want = Math.max(ui.modal && !FL ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade, ui.dimA); ui.dim.visible = ui.dim.material.opacity > .01;
