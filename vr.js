@@ -7,7 +7,7 @@
    панели → экраны → взгляд → голос → джойстик → кадр. */
 VR = (() => {
   /* ——— настройки: хранятся на телефоне ——— */
-  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 1.5, lens: true, voice: true, sound: true, seen: false, taught: false, taught2: false };
+  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 1.5, lens: true, voice: true, sound: true, seen: false, taught: false, taught2: false, fly: true };
   let C = { ...DEF };
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
@@ -71,6 +71,7 @@ VR = (() => {
     lockSide(); awake(true);
     soften(true); buildUI(); resize(); calib.reset();
     place = null; hist = []; list = null; law = null; fltDir = null; worldFade = 1; fadeTo = 0;
+    V.intro = {}; V.tell = null; V.hello = null; V.wantTell = 0; V.want = C.voice && canHear();
     setPlace({ k: 'city' }, true);
     if (C.taught2) show({ s: 'city' }); else show({ s: 'tour', i: 0 });
     const nt = $('vr-note');
@@ -346,9 +347,11 @@ VR = (() => {
     const W = 1130, cw = 210, gp = 14, x0 = (W - cw * 5 - gp * 4) / 2, ops = [], hits = [], texts = [], vs = voiceLabel();
     MENU.forEach(([t, s], i) => { const x = x0 + i * (cw + gp); hits.push({ x, y: 14, w: cw, h: 148, b: { id: 'm:' + s, t, tip: MTIP[s], go: () => menuGo(s) } }); texts.push(t);
       ops.push(g => { rr(g, x, 14, cw, 148, 22); g.fillStyle = COL.btn; g.fill(); g.save(); g.translate(x + cw / 2, 62); g.strokeStyle = g.fillStyle = COL.btnT; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round'; ICON[t](g); g.restore(); g.font = font(40, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, x + cw / 2, 142); }); });
-    meas.font = font(38, 600); const vw = meas.measureText(vs.t).width + 110, vx = (W - vw) / 2;
-    hits.push({ x: vx, y: 178, w: vw, h: 74, b: { id: 'voice', t: vs.t, tip: 'Включить или выключить микрофон', go: voiceToggle } }); texts.push(vs.t);
-    ops.push(g => { rr(g, vx, 178, vw, 74, 37); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.beginPath(); g.arc(vx + 42, 215, 12, 0, 6.2832); g.fillStyle = vs.c; g.fill(); g.font = font(38, 600); g.textAlign = 'left'; g.fillStyle = COL.tx; g.fillText(vs.t, vx + 70, 228); });
+    /* под меню — микрофон и «Рассказать» (пока рассказывает — «Стоп») */
+    const row = [{ id: 'voice', t: vs.t, c: vs.c, go: voiceToggle, tip: 'Включить или выключить микрофон' }, { id: 'say', t: V.tell ? 'Стоп' : 'Рассказать', c: V.tell ? COL.r[2] : COL.r[1], go: tell, tip: V.tell ? 'Замолчать' : 'Рассказать о том, что перед вами', rep: 1 }];
+    meas.font = font(38, 600); row.forEach(q => { q.w = meas.measureText(q.t).width + 104; }); let vx = (W - row.reduce((a, q) => a + q.w + 16, -16)) / 2;
+    row.forEach(q => { const x = vx; vx += q.w + 16; hits.push({ x, y: 178, w: q.w, h: 74, b: { id: q.id, t: q.t, tip: q.tip, go: q.go, rep: q.rep } }); texts.push(q.t);
+      ops.push(g => { rr(g, x, 178, q.w, 74, 37); g.fillStyle = q.id === 'say' ? COL.btn : COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.beginPath(); g.arc(x + 40, 215, 12, 0, 6.2832); g.fillStyle = q.c; g.fill(); g.font = font(38, 600); g.textAlign = 'left'; g.fillStyle = COL.tx; g.fillText(q.t, x + 66, 228); }); });
     return { W, H: 264, ops, hits, texts };
   }
   function drawMenu() {
@@ -365,9 +368,9 @@ VR = (() => {
   function caption(t, sec, dim) {
     if (cap.p) { cap.p.dead = true; ui.dying.push(cap.p); cap.p = null; } cap.t = t || ''; if (!t) return;
     meas.font = font(40, 600); const w = Math.min(PW, Math.max(420, meas.measureText(t).width + 100));
-    cap.p = panel({ w, pad: 20, order: 1012, bg: dim ? '#18222d' : '#1b3247', b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -22.8 * D2R, 2.15); cap.left = sec || 3.5;
+    cap.p = panel({ w, pad: 20, order: 1012, bg: dim ? '#18222d' : '#1b3247', b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -23.2 * D2R, 2.15); cap.left = sec || 3.5;
   }
-  const note = t => { caption(t, 5); say(t); };
+  const note = t => caption(t, 5);                          /* голосом — только по просьбе, см. tell() */
 
   function texDot(fn, n) { const c = document.createElement('canvas'); c.width = c.height = n; fn(c.getContext('2d'), n); return new T.CanvasTexture(c); }
   const flatMat = o => new T.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, ...o });
@@ -376,7 +379,7 @@ VR = (() => {
   function buildUI() {
     QX = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2); ZA = new T.Vector3(0, 0, 1); YA = new T.Vector3(0, 1, 0); tmpV = new T.Vector3(); tmpQ = new T.Quaternion();
     H.q = null; H.raw = null; H.my = H.mp = 0; H.yaw0 = null; H.flat = true; H.side = false; H.ang = 0; cssTurn = turnWant = 0;
-    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.main = null; ui.menu = null; ui.menuYaw = 0; cap.p = null;
+    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; cap.p = null;
     scn.add(ui.g); scn.add(ui.h);
     /* затемнение города под карточкой и при переходах */
     ui.dim = new T.Mesh(new T.PlaneGeometry(8, 8), flatMat({ color: 0x05090e, opacity: 1 })); ui.dim.position.z = -1; ui.dim.renderOrder = 1000; ui.dim.frustumCulled = false; ui.h.add(ui.dim);
@@ -411,6 +414,11 @@ VR = (() => {
       const c3 = document.createElement('canvas'); c3.width = c3.height = 96; const g = c3.getContext('2d'), v = t.risky || t.warn; g.beginPath(); g.arc(48, 48, 42, 0, 6.2832); g.fillStyle = t.risky ? COL.r[3] : t.warn ? COL.r[2] : '#1d3b34'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#0a0f15'; g.stroke();
       if (v) { g.font = font(54, 700); g.textAlign = 'center'; g.fillStyle = '#10161e'; g.fillText(v, 48, 67); } else { g.strokeStyle = COL.r[0]; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(30, 50); g.lineTo(43, 63); g.lineTo(67, 35); g.stroke(); }
       const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c3), transparent: true, fog: false, toneMapped: false })); s.position.set(t.x, t.h + t.ch + 44, t.z); s.renderOrder = 880; s.userData = { t }; ui.w.add(s); return s;
+    });
+    ui.names = TOWERS.map(t => {
+      const c2 = document.createElement('canvas'), g = c2.getContext('2d'); g.font = font(40, 600); const w = Math.ceil(g.measureText(t.m.short).width) + 44; c2.width = w; c2.height = 70;
+      rr(g, 2, 2, w - 4, 66, 22); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.font = font(40, 600); g.fillStyle = COL.tx; g.textAlign = 'center'; g.fillText(t.m.short, w / 2, 49);
+      const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c2), transparent: true, fog: false, depthTest: false, toneMapped: false })); s.renderOrder = 895; s.visible = false; s.userData = { t, w, h: 70 }; ui.w.add(s); return s;
     });
     drawMenu();
   }
@@ -457,43 +465,91 @@ VR = (() => {
     const a = ui.tags.map(s => { const dx = s.position.x - P.x, dz = s.position.z - P.z, d = Math.hypot(dx, dz), y = s.userData.y0 = s.userData.y0 || s.position.y; s.position.y = y; return { s, d, yaw: Math.atan2(dz, dx), w: s.userData.w / 25 / 2 * D2R, p: Math.atan2(y - P.y, d) }; }).sort((x, y) => x.d - y.d);
     a.forEach((t, i) => { for (let k = 0; k < 4; k++) { const c = a.slice(0, i).find(o => Math.abs(wrapA(o.yaw - t.yaw)) < o.w + t.w + .02 && Math.abs(o.p - t.p) < 4.6 * D2R); if (!c) break; t.p = c.p + 4.8 * D2R; } t.s.position.y = P.y + Math.tan(t.p) * t.d; });
   }
-  const samePlace = (a, b) => a && b && a.k === b.k && a.t === b.t;
+  /* имена домов в районе: висят над крышами и расходятся по высоте, если тесно */
+  function spreadNames(d) {
+    const a = ui.names.filter(s => s.userData.t.dir === d).map(s => { const t = s.userData.t, dx = t.x - P.x, dz = t.z - P.z, D = Math.hypot(dx, dz), y = t.h + t.ch + 44 + D * .045; s.position.set(t.x, y, t.z); return { s, D, yaw: Math.atan2(dz, dx), w: s.userData.w / 50 * D2R, p: Math.atan2(y - P.y, D) }; }).sort((x, y) => x.p - y.p);
+    a.forEach((t, i) => { for (let k = 0; k < 6; k++) { const c = a.slice(0, i).find(o => Math.abs(wrapA(o.yaw - t.yaw)) < o.w + t.w + .015 && Math.abs(o.p - t.p) < 3.3 * D2R); if (!c) break; t.p = c.p + 3.4 * D2R; } t.s.position.y = P.y + Math.tan(t.p) * t.D; });
+  }
+  const samePlace = (a, b) => a && b && a.k === b.k && a.t === b.t && a.d === b.d;
   function stand(p) { P.x = p.x; P.y = p.y; P.z = p.z; P.vx = P.vz = P.vy = 0; P.base = -p.yaw - Math.PI / 2 - (H.q ? H.yaw : 0); }
   function fade(cb, v) { fadeTo = 1; fadeV = v || 3; fadeCb = cb; }
+  /* район целиком: стоим над площадью, лицом к его домам */
+  function dirPose(d) { const v = d.R - 430, x = d.ca * v - d.sa * d.uC * .6, z = d.sa * v + d.ca * d.uC * .6, c = dirMid(d); return { x, z, y: 165, yaw: Math.atan2(c.z - z, c.x - x) }; }
+  const dirMid = d => { const v = d.R + d.QD * .5; return { x: d.ca * v - d.sa * d.uC, z: d.sa * v + d.ca * d.uC }; };
+  const poseOf = pl => pl.k === 'city' ? cityPose() : pl.k === 'dir' ? dirPose(pl.d) : housePose(pl.t), fogOf = pl => pl.k === 'city' ? (DARK ? .0001 : .00007) : pl.k === 'dir' ? (DARK ? .00015 : .0001) : (DARK ? .00026 : .00018);
+  /* ——— перелёт ———
+     Сначала плавно вверх, потом над крышами, потом мягко вниз. Город при этом разворачивается медленно,
+     а края поля зрения темнеют: так в очках меньше укачивает. Высоту подбираем так, чтобы не задеть ни один дом */
+  let FL = null, quick = false;
+  const soft = u => u * u * u * (u * (u * 6 - 15) + 10);
+  const flyAt = (f, e) => { const h = e < .12 ? 0 : e > .88 ? 1 : (k => k * k * (3 - 2 * k))((e - .12) / .76); return { x: lerp(f.a.x, f.b.x, h), z: lerp(f.a.z, f.b.z, h), y: lerp(f.a.y, f.b.y, e) + f.up * (1 - Math.pow(2 * e - 1, 4)) }; };
+  function clearPath(f) {
+    for (let k = 1; k < 60; k++) { const p = flyAt(f, k / 60); for (const t of TOWERS) { const dx = p.x - t.x, dz = p.z - t.z; if (p.y < t.h + t.ch + 30 && Math.abs(dx * t.cr + dz * t.sr) < t.w / 2 + 34 && Math.abs(-dx * t.sr + dz * t.cr) < t.d / 2 + 34) return false; } } return true;
+  }
+  function flyTo(pl, pose) {
+    const dist = Math.hypot(pose.x - P.x, pose.z - P.z), front = clamp(H.body || 0, -1.2, 1.2), b1 = -pose.yaw - Math.PI / 2 - front, dB = wrapA(b1 - P.base);
+    const f = { pl, pose, front, a: { x: P.x, y: P.y, z: P.z, base: P.base, fog: scn.fog.density }, b: { x: pose.x, y: pose.y, z: pose.z }, dB, fog: fogOf(pl), up: clamp(dist * .12, 18, 130), t: 0 };
+    for (let g = 0; g < 24 && !clearPath(f); g++) f.up += 32;
+    f.dur = clamp(2 + (dist + f.up * 1.5) / 330 + Math.abs(dB) * .85, 2.6, 7.5); P.vx = P.vz = P.vy = 0; FL = f;
+  }
+  function flyStep(dt) {
+    const f = FL; f.t += dt; const u = clamp(f.t / f.dur, 0, 1), e = soft(u), p = flyAt(f, e); f.v = Math.sin(Math.PI * u);
+    P.x = p.x; P.y = p.y; P.z = p.z; P.base = f.a.base + f.dB * soft(clamp((u - .03) / .94, 0, 1)); scn.fog.density = lerp(f.a.fog, f.fog, e); if (u >= 1) land();
+  }
+  function land() { const f = FL; if (!f) return; FL = null; P.x = f.pose.x; P.y = f.pose.y; P.z = f.pose.z; P.base = f.a.base + f.dB; P.vx = P.vz = P.vy = 0; arrive(f.pl, f.front); }
+  function arrive(pl, front) {
+    scn.fog.density = fogOf(pl); showCur(); if (pl.k !== 'house') spreadTags(); if (pl.k === 'dir') spreadNames(pl.d);
+    /* карточка и меню оказываются там же, где новый дом, — прямо перед глазами */
+    ui.menuYaw = front; ui.yaw = front; if (ui.main) { ui.main.yaw = front; ui.main.a = Math.min(ui.main.a, .02); put(ui.main); } if (cap.p) { cap.p.yaw = front; put(cap.p); } sides(); G.from = H.dir ? H.dir.clone() : null;
+  }
   function setPlace(pl, now) {
-    if (samePlace(place, pl)) return; place = pl;
-    const go = () => {
-      stand(pl.k === 'city' ? cityPose() : housePose(pl.t)); showCur(); scn.fog.density = pl.k === 'city' ? (DARK ? .0001 : .00007) : (DARK ? .00026 : .00018);
-      /* карточка и меню должны оказаться там же, где новый дом, — прямо перед глазами */
-      if (pl.k === 'city') spreadTags();
-      ui.menuYaw = H.yaw; if (ui.main) { ui.main.yaw = H.yaw; put(ui.main); } if (cap.p) { cap.p.yaw = H.yaw; put(cap.p); }
-    };
-    if (now) go(); else fade(go);
+    if (samePlace(place, pl)) return; const first = !place; place = pl; FL = null; const pose = poseOf(pl);
+    if (!now && !first && C.fly && !quick) return flyTo(pl, pose);
+    const go = () => { stand(pose); arrive(pl, H.yaw); }; if (now) go(); else fade(go);
+  }
+  /* соседи: слева и справа от дома — следующий дом района, а на краю — соседний район */
+  const byAng = () => DIRS.slice().sort((a, b) => wrapA(a.ang) - wrapA(b.ang));
+  function nextDir(d, k) { const a = byAng(), i = a.indexOf(d); return a[(i + k + a.length) % a.length]; }
+  function neighbours() {
+    if (!place) return []; let a;
+    if (place.k === 'dir') { const L = nextDir(place.d, -1), R2 = nextDir(place.d, 1); return [{ side: -1, d: L }, { side: 1, d: R2 }]; }
+    if (place.k !== 'house') return [];
+    const t = place.t, d = t.dir, u = x => -x.x * d.sa + x.z * d.ca, ts = d.towers.slice().sort((x, y) => u(x) - u(y)), i = ts.indexOf(t);
+    a = [i > 0 ? { t: ts[i - 1] } : { d: nextDir(d, -1) }, i < ts.length - 1 ? { t: ts[i + 1] } : { d: nextDir(d, 1) }];
+    const y = housePose(t).yaw, rx = x => { const c = x.t || dirMid(x.d); return -(c.x - P.x) * Math.sin(y) + (c.z - P.z) * Math.cos(y); }; if (rx(a[0]) > rx(a[1])) a.reverse(); a[0].side = -1; a[1].side = 1; return a;
+  }
+  const goNb = n => n.t ? openHouse(n.t) : show({ s: 'dir', d: n.d });
+  function sideGo(k) { const a = neighbours(); if (!a.length) { const t = G.now && G.now.t; return t ? openHouse(t) : show({ s: 'dir', d: DIRS[0] }); } goNb(a.find(x => x.side === k) || a[0]); }
+  function sides() {
+    ui.side.forEach(kill); ui.side = []; if (!ui.main || ui.modal || FL || !cur || !/^(house|dir)$/.test(cur.s)) return;
+    neighbours().forEach(n => { const nm = n.t ? n.t.m.short : n.d.name, go = () => goNb(n), p = panel({ w: 400, pad: 20, order: 1009, b: [{ k: 'line', t: nm, s: 38, w: 600, max: 3 }, { k: 'line', t: n.side < 0 ? (n.t ? '‹ дом слева' : '‹ район слева') : (n.t ? 'дом справа ›' : 'район справа ›'), s: 36, c: COL.sub }] }, ui.main.yaw - n.side * 36 * D2R, -13 * D2R, ui.main.d);
+      p.off = -n.side * 36 * D2R; p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.t ? 'Перелететь к этому дому' : 'Перелететь в этот район' } }]; ui.side.push(p); });
   }
 
   /* ═══ экраны ═══ */
-  let hist = [], cur = null, list = null, law = null, fltDir = null, lastSay = '';
+  let hist = [], cur = null, list = null, law = null, fltDir = null;
   const cut = (t, n) => { const w = String(t).replace(/[«»"]/g, '').split(/\s+/); return w.slice(0, n).join(' ').replace(/[,;(\-–]+$/, '').replace(/\s+(и|в|на|о|об|с|по|от|для|или|за|к|из)$/i, ''); };
   function show(s, how) {
     if (how !== 'back' && how !== 'same' && cur) { hist.push(cur); if (hist.length > 24) hist.shift(); }
     cur = s; const v = SCREENS[s.s](s) || {};
-    if (s.s === 'city' || v.city) setPlace({ k: 'city' }); else if (v.place) setPlace({ k: 'house', t: v.place });
-    if (ui.main) { ui.main.dead = true; ui.dying.push(ui.main); ui.main = null; }
+    stopTell(); if (s.s === 'city' || v.city) setPlace({ k: 'city' }, !place); else if (v.dir) setPlace({ k: 'dir', d: v.dir }); else if (v.place) setPlace({ k: 'house', t: v.place });
+    if (ui.main) { ui.main.dead = true; ui.dying.push(ui.main); ui.main = null; } ui.side.forEach(p => { p.dead = true; ui.dying.push(p); }); ui.side = [];
     ui.modal = false;
     if (v.b) {
-      const y = how === 'same' && ui.yaw != null ? ui.yaw : H.q ? H.yaw : 0; ui.yaw = y; ui.modal = !v.low && !v.high;
-      ui.main = panel({ b: v.b }, y, (v.low ? -15.5 : v.high ? 22 : 3) * D2R, NEARD[C.near]);
+      const y = how === 'same' && ui.yaw != null ? ui.yaw : H.q ? H.yaw : 0; ui.yaw = y; ui.modal = !v.low;
+      ui.main = panel({ b: v.b }, y, (v.low ? -15.5 : 4) * D2R, NEARD[C.near]);
       if (how === 'same') ui.main.a = .6;
-      /* очень высокую карточку отодвигаем, чтобы не задирать голову: вся она помещается в 48° */
-      const far = ui.main.h / 2 / Math.tan(24 * D2R); if (far > ui.main.d) { ui.main.d = far; put(ui.main); }
+      /* очень высокую карточку отодвигаем, чтобы не задирать голову: вся она помещается в 46° */
+      const far = ui.main.h / 2 / Math.tan(23 * D2R); if (far > ui.main.d) { ui.main.d = far; put(ui.main); }
       /* низкую плашку ставим по нижнему краю, чтобы она не заслоняла окна */
       if (v.low) { ui.main.pitch = Math.atan(Math.tan(-21 * D2R) + ui.main.h / 2 / ui.main.d); put(ui.main); }
-      /* над городом плашка висит в небе: дома остаются открытыми */
-      if (v.high) { ui.main.pitch = Math.atan(Math.tan(19 * D2R) + ui.main.h / 2 / ui.main.d); put(ui.main); }
     }
-    caption(v.cap || '', v.cap ? 6 : 0); ui.say = v.say || '';
+    if (ui.main) ui.main.low = !!v.low;
+    caption(FL ? (FL.pl.t ? FL.pl.t.m.short : FL.pl.d ? FL.pl.d.name : 'Главная') : v.cap || '', FL ? FL.dur : v.cap ? 6 : 0); sides();
     showCur(); G.cool = how === 'same' ? .55 : 1; G.from = H.dir ? H.dir.clone() : null; G.key = null; G.hold = 0;
-    if (v.say) say(v.say);
+    /* раздел сам представляется один раз за вход в очки, дальше — только по просьбе */
+    const it = INTRO[s.s]; if (it && !V.intro[s.s]) { V.intro[s.s] = 1; V.hello = s.s; }
+    if (s.s === 'guide') V.wantTell = 1;
   }
   function showCur() {
     const id = cur && (cur.s === 'law' || cur.s === 'more') ? cur.id : null; ui.cur.visible = id != null; if (id == null) return;
@@ -536,7 +592,7 @@ VR = (() => {
   };
   const WHYN = { old: 'заменены или утратили силу', dup: 'похожи на другие или записаны дважды', overlap: 'пересекаются с другими', once: 'разовые, уже сработали', doubt: 'неясно, действуют ли' };
   const GL = {
-    city: ['Зачем этот город', 'Это 348 законов Казахстана. Дом — ведомство, окно — закон. Красные окна сразу показывают, где законы устарели или повторяются.', 'С чего начать', () => run({ act: 'first' })],
+    city: ['Зачем этот город', 'Это 348 законов Казахстана. Дом — ведомство, окно — закон. Красные окна сразу показывают, где законы устарели или повторяются.'],
     red: ['Красное окно', 'Закон заменён, утратил силу, записан дважды или его срок вышел. Его пора проверить.', 'Показать такие', () => filterList('3')],
     orange: ['Жёлтое окно', 'К закону есть замечание: он похож на другой, пересекается с ним или неясно, действует ли.', 'Показать такие', () => filterList('2')],
     white: ['Обычное окно', 'По названию замечаний нет. Сам текст закона ещё не проверялся.', 'Показать такие', () => filterList('0')],
@@ -561,7 +617,6 @@ VR = (() => {
   const lawsOf = t => t.subs.flatMap(x => x.laws), num = (ids, f) => ids.filter(id => FLT[f].f(LAW[id])).length;
   const bar3 = ids => { const a = num(ids, '3'), b = num(ids, '2'); return { k: 'bar', v: [a, b, ids.length - a - b] }; };
   const say3 = ids => { const a = num(ids, '3'), b = num(ids, '2'); return a ? `К проверке ${a}` : b ? `С замечаниями ${b}` : `Без проблем ${ids.length}`; };
-  const hint = (...q) => V.want ? { k: 'hint', t: 'Скажите: ' + q.map(x => `«${x}»`).join(', ') } : null;
   const card = a => show({ s: 'ans', a });
   const ALLIDS = () => LAW.filter(l => l._sub).map(l => l.id);
 
@@ -572,20 +627,20 @@ VR = (() => {
       const w = i.m ? MIN[i.m].short : i.d ? DIRS.find(d => d.id === i.d).name : '';
       if (!ids.length) return note((w ? w + ': ' : '') + (max ? 'замечаний нет' : 'законов без проблем нет')); return openList(ids, (max ? 'Самые проблемные законы' : 'Законы без проблем') + (w ? ' · ' + w : ''), true);
     }
-    let a = (i.obj === 'dir' ? DIRS.map(d => ({ nm: d.name, ids: d.towers.flatMap(lawsOf), go: () => show({ s: 'mins', d, p: 0 }) })) : TOWERS.filter(t => !i.d || t.dir.id === i.d).map(t => ({ nm: t.m.short, ids: lawsOf(t), go: () => openHouse(t) }))).map(x => ({ ...x, ...B1(x), fv: f ? num(x.ids, f) : 0 }));
+    let a = (i.obj === 'dir' ? DIRS.map(d => ({ nm: d.name, ids: d.towers.flatMap(lawsOf), go: () => show({ s: 'dir', d }) })) : TOWERS.filter(t => !i.d || t.dir.id === i.d).map(t => ({ nm: t.m.short, ids: lawsOf(t), go: () => openHouse(t) }))).map(x => ({ ...x, ...B1(x), fv: f ? num(x.ids, f) : 0 }));
     const val = x => i.by === 'n' ? [x.n_] : i.by === 'f' ? [x.fv] : i.by === 'share' ? [x.r3 / x.ids.length, x.r3] : [x.r3, x.r2]; a.forEach(x => { x.n_ = x.ids.length; });
     a.sort((x, y) => { const p = val(x), q = val(y); for (let k = 0; k < p.length; k++) if (p[k] !== q[k]) return (q[k] - p[k]) * (max ? 1 : -1); return y.n_ - x.n_; });
     const clean = a.filter(x => !x.r3 && !x.r2).length, pct = x => Math.round(x.r3 / x.ids.length * 100);
     const vt = x => i.by === 'n' ? zak(x.n_) : i.by === 'f' ? `${x.fv} из ${x.n_}` : i.by === 'share' ? pct(x) + '%' : x.r3 ? `${x.r3} из ${x.n_}` : x.r2 ? `замечаний ${x.r2}` : 'замечаний нет';
     const T1 = i.by === 'n' ? (max ? 'Больше всего законов' : 'Меньше всего законов') : i.by === 'f' ? (max ? 'Больше всего: ' : 'Меньше всего: ') + FLT[f].n.toLowerCase() : i.by === 'share' ? (max ? 'Самая большая доля проблем' : 'Самая малая доля проблем') : max ? 'Больше всего проблем' : 'Меньше всего проблем';
     const ln = i.by === 'bad' ? (max ? 'Сколько законов пора проверить' : clean > 1 ? `Без замечаний: ${clean}` : 'Сколько законов пора проверить') : i.by === 'share' ? 'Какую часть законов пора проверить' : null;
-    card({ title: T1, lines: ln ? [ln] : [], rows: a.slice(0, 4).map(x => ({ t: `${x.nm} · ${vt(x)}`, r: i.by === 'n' ? null : x.r3 ? 3 : x.r2 ? 2 : 0, go: x.go })), btns: [B('inv', 'Наоборот', () => rank({ ...i, ord: max ? 'min' : 'max' }), { tip: 'Показать другой конец списка' })], say: `${T1}: ${a[0].nm}, ${vt(a[0])}`, hint: ['а наоборот', max && i.by === 'bad' ? 'почему' : 'первый'] });
+    card({ title: T1, lines: ln ? [ln] : [], rows: a.slice(0, 4).map(x => ({ t: `${x.nm} · ${vt(x)}`, r: i.by === 'n' ? null : x.r3 ? 3 : x.r2 ? 2 : 0, go: x.go })), btns: [B('inv', 'Наоборот', () => rank({ ...i, ord: max ? 'min' : 'max' }), { tip: 'Показать другой конец списка' })], say: `${T1}: ${a[0].nm}, ${vt(a[0])}` });
     if (max && i.by === 'bad' && i.obj !== 'dir') V.top = TOWERS.find(t => t.m.short === a[0].nm);
   }
   function countQ(i) {
     V.q = i; if (i.obj === 'min') return card({ title: `${TOWERS.length} ${plural(TOWERS.length, 'дом', 'дома', 'домов')}`, lines: ['21 министерство и один дом для Президента, Парламента, судов и других органов.'], btns: [B('mins', 'Показать', () => show({ s: 'mins', p: 0 }))], say: `${TOWERS.length} ${plural(TOWERS.length, 'дом', 'дома', 'домов')}. 21 министерство и один дом для Президента, Парламента, судов и других органов` });
     if (i.obj === 'dir') return card({ title: `${DIRS.length} сфер`, lines: [DIRS.map(d => d.name).join(', ') + '.'], say: `${DIRS.length} сфер` });
-    const r = pick3(i), w = r.where; card({ title: zak(r.ids.length), lines: [FLT[i.f].n + (w ? ' · ' + w : '')], bar: i.f === 'all' && r.ids.length ? bar3(r.ids) : null, btns: r.ids.length ? [B('go', 'Показать', () => filterList(i.f, i.m, i.d, i.q), { pri: 1 })] : [], say: `${zak(r.ids.length)}. ${FLT[i.f].n}${w ? ', ' + w : ''}`, hint: ['покажи их', 'а у минфина'] });
+    const r = pick3(i), w = r.where; card({ title: zak(r.ids.length), lines: [FLT[i.f].n + (w ? ' · ' + w : '')], bar: i.f === 'all' && r.ids.length ? bar3(r.ids) : null, btns: r.ids.length ? [B('go', 'Показать', () => filterList(i.f, i.m, i.d, i.q), { pri: 1 })] : [], say: `${zak(r.ids.length)}. ${FLT[i.f].n}${w ? ', ' + w : ''}` });
   }
   /* законы по состоянию, ведомству, сфере и теме — в любом сочетании */
   function pick3(i) {
@@ -614,10 +669,10 @@ VR = (() => {
   }
   function summary() {
     const ids = ALLIDS(), top = TOWERS.slice().sort((a, b) => b.risky - a.risky)[0], clean = TOWERS.filter(t => !t.risky && !t.warn).length;
-    card({ title: 'Общая картина', blocks: [{ k: 'line', t: zak(ids.length) + ', ' + TOWERS.length + ' дома', w: 600 }, { k: 'gap', h: 6 }, bar3(ids), { k: 'gap', h: 14 }, { k: 'line', t: `Больше всего проблем: ${top.m.short}, ${top.risky} из ${top.n}.`, max: 2 }, { k: 'line', t: `Замечаний нет совсем у ${clean} ведомств.`, max: 2 }], btns: [B('bad', 'Где проблемы', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'max' })), B('first', 'С чего начать', () => first())], say: `Общая картина. ${zak(ids.length)}. К проверке ${num(ids, '3')}. Больше всего проблем: ${top.m.short}` });
+    card({ title: 'Общая картина', blocks: [{ k: 'line', t: zak(ids.length) + ', ' + TOWERS.length + ' дома', w: 600 }, { k: 'gap', h: 6 }, bar3(ids), { k: 'gap', h: 14 }, { k: 'line', t: `Больше всего проблем: ${top.m.short}, ${top.risky} из ${top.n}.`, max: 2 }, { k: 'line', t: `Замечаний нет совсем у ${clean} ведомств.`, max: 2 }], btns: [B('bad', 'Где проблемы', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'max' }))], say: `Общая картина. ${zak(ids.length)}. К проверке ${num(ids, '3')}. Больше всего проблем: ${top.m.short}` });
   }
   function gloss(k) { const g = GL[k] || GL.city; card({ kick: 'Что это значит', title: g[0], lines: [g[1]], big: 1, btns: g[2] ? [B('go', g[2], g[3])] : [], say: g[0] + '. ' + g[1].split(/(?<=\.)\s/).slice(0, 2).join(' ') }); }
-  const IDEAS = [['Где больше всего проблем?', 'Где порядок?', 'С чего начать?', 'Какая общая картина?', 'Найди коллизии'], ['Что значит красное окно?', 'Почему «предварительно»?', 'Самая проблемная сфера', 'Сравни Минфин и Минюст', 'Найди про пенсии']];
+  const IDEAS = [['Где больше всего проблем?', 'Где порядок?', 'У кого больше всего законов?', 'Какая общая картина?', 'Найди коллизии'], ['Что значит красное окно?', 'Почему «предварительно»?', 'Самая проблемная сфера', 'Сравни Минфин и Минюст', 'Найди про пенсии']];
   /* экскурсия: шесть остановок, на каждой — одна мысль */
   function guideStep(n) {
     const ids = ALLIDS(), top = TOWERS.slice().sort((a, b) => b.risky - a.risky)[0], tl = lawsOf(top), sc = topSucc(tl), ok = TOWERS.filter(t => !t.risky && !t.warn).sort((a, b) => b.n - a.n)[0], ex = sc && tl.find(id => LAW[id].succ === sc[0] && LAW[id].t.length < 70), ov = num(ids, 'overlap');
@@ -627,24 +682,22 @@ VR = (() => {
       { p: top, t: 'Почему так вышло', l: sc ? `«${sc[0]}» заменил ${sc[1]} законов, а старые остались в перечне.` : 'Законы заменили новыми, а старые остались в перечне.', b: ex != null ? ['Пример', () => openLaw(ex)] : null },
       { p: null, t: 'Чем это плохо', l: `Старый закон могут применить по ошибке. А ещё ${ov} законов пересекаются с другими, и непонятно, какому следовать.`, b: ['Коллизии', () => filterList('overlap')] },
       { p: ok, t: 'А здесь порядок', l: `${ok.m.short}: ${zak(ok.n)}, замечаний нет.` },
-      { p: null, t: 'Что дальше', l: 'Посмотрите, что исправить сначала, или выберите любой дом.', b: ['С чего начать', () => first()], end: 1 },
+      { p: null, t: 'Конец экскурсии', l: 'Это всё главное. Теперь выберите любой дом или район.', end: 1 },
     ][n];
   }
-  let tipN = 0; const TIPS = ['где больше всего проблем', 'с чего начать', 'что значит красное окно', 'найди про пенсии', 'покажи Минздрав', 'где порядок'];
   const PER = 4;
 
   const SCREENS = {
-    city: () => { law = null; const ids = ALLIDS(); return { high: true, b: [{ k: 'title', t: 'Город законов Казахстана', s: 52, max: 1 }, { k: 'line', t: 'Дом — ведомство, окно — закон. Красная цифра — сколько законов пора проверить.' + (V.want ? ' Спросите что-нибудь или посмотрите на дом.' : ''), s: 40, max: 3 }, { k: 'gap', h: 10 }, { k: 'btns', l: [B('bad', 'Где проблемы', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'max' }), { tip: 'Ведомства, где больше всего законов к проверке' }), B('ok', 'Где порядок', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'min' }), { tip: 'Ведомства без замечаний' }), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок: что здесь не так и почему' })] }],
-      cap: V.want ? `Спросите: «${TIPS[tipN++ % TIPS.length]}»` : 'Посмотрите на дом', say: V.want ? 'Город законов Казахстана. Спросите что-нибудь' : 'Посмотрите на дом' }; },
+    city: () => { law = null; list = null; return {}; },
+    dir: s => { const d = s.d, ids = d.towers.flatMap(lawsOf); law = null; return { low: true, dir: d, b: [{ k: 'title', t: d.name, s: 54, max: 1 }, { k: 'line', t: `${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')}, ${zak(ids.length)}`, s: 40, c: COL.sub, max: 1 }, { k: 'gap', h: 10 }, { k: 'btns', s: 40, l: [tb(), B('list', 'Список домов', () => show({ s: 'mins', d, p: 0 }), { fr: 1.2 }), bk({ fr: .8 })] }] }; },
     house: s => {
-      const t = s.t, all = lawsOf(t), bad = all.filter(id => LAW[id].risk >= 2).sort((a, b) => LAW[b].risk - LAW[a].risk), rs = reasons(all); law = null;
+      const t = s.t, all = lawsOf(t), bad = all.filter(id => LAW[id].risk >= 2).sort((a, b) => LAW[b].risk - LAW[a].risk); law = null;
       if (!list || list.t !== t) list = { ids: all, title: t.m.short, i: -1, t };
-      return { low: true, place: t, b: [{ k: 'title', t: t.m.short, max: 2, s: 54 }, bar3(all), { k: 'gap', h: 4 }, { k: 'line', t: rs.length ? `Чаще всего: ${WHYN[rs[0].f]} — ${rs[0].n}` : 'По названиям замечаний нет', s: 38, c: COL.sub, max: 2 }, { k: 'gap', h: 10 },
-        { k: 'btns', l: [bad.length ? B('bad', `Проблемные · ${bad.length}`, () => openList(bad, 'Проблемные · ' + t.m.short, true), { fr: 1.45 }) : B('bad', 'Проблем нет', () => {}, { off: true, fr: 1.3 }), B('all', `Все · ${t.n}`, () => { openList(all, t.m.short); list.t = t; }, { fr: .9 }), bk({ fr: .85 })] }, hint('почему', 'с чего начать')],
-        say: `${t.m.short}. ${say3(all)}` };
+      return { low: true, place: t, b: [{ k: 'title', t: t.m.short, max: 2, s: 54 }, bar3(all), { k: 'gap', h: 8 },
+        { k: 'btns', s: 39, l: [tb({ fr: 1.12 }), bad.length ? B('bad', `Проблемные · ${bad.length}`, () => openList(bad, 'Проблемные · ' + t.m.short, true), { fr: 1.72 }) : B('bad', 'Проблем нет', () => {}, { off: true, fr: 1.35 }), B('all', `Все · ${t.n}`, () => { openList(all, t.m.short); list.t = t; }, { fr: .9 }), bk({ fr: .82 })] }] };
     },
     ans: s => { const a = s.a; law = a.keep ? law : null; if (a.rows) list = null;
-      return { place: a.place, b: [a.kick ? { k: 'kick', t: a.kick } : null, { k: 'title', t: a.title, max: 3, s: 56 }, ...(a.lines || []).filter(Boolean).map(t => ({ k: 'line', t, s: a.big ? 46 : 42, max: 6 })), a.bar || null, ...(a.blocks || []), { k: 'gap', h: 14 }, ...(a.rows || []).map((x, i) => ({ k: 'row', one: 1, id: 'r' + i, t: x.t, r: x.r, go: x.go })), { k: 'btns', l: [...(a.btns || []), bk()] }, a.hint ? hint(...a.hint) : null], say: a.say }; },
+      return { place: a.place, b: [a.kick ? { k: 'kick', t: a.kick } : null, { k: 'title', t: a.title, max: 3, s: 56 }, ...(a.lines || []).filter(Boolean).map(t => ({ k: 'line', t, s: a.big ? 46 : 42, max: 6 })), a.bar || null, ...(a.blocks || []), { k: 'gap', h: 14 }, ...(a.rows || []).map((x, i) => ({ k: 'row', one: 1, id: 'r' + i, t: x.t, r: x.r, go: x.go })), { k: 'btns', l: [...(a.btns || []), bk()] }], say: a.say }; },
     guide: s => { const g = guideStep(s.i), last = s.i === 5; law = null;
       return { low: !!g.p, city: !g.p, place: g.p, b: [{ k: 'kick', t: `Экскурсия · ${s.i + 1} из 6` }, { k: 'title', t: g.t, s: 54, max: 2 }, { k: 'line', t: g.l, s: 44, max: 5 }, { k: 'gap', h: 14 }, { k: 'btns', l: [last ? B('go', 'В город', home, { pri: 1 }) : B('go', 'Дальше', () => show({ s: 'guide', i: s.i + 1 }, 'same'), { pri: 1 }), g.b ? B('ex', g.b[0], g.b[1]) : null, last ? null : B('stop', 'Закончить', home)].filter(Boolean) }], say: `${g.t}. ${g.l}` }; },
     ideas: s => { const p = s.p || 0; return { b: [{ k: 'title', t: 'Что можно спросить', s: 52 }, { k: 'line', t: V.want ? 'Скажите вслух или посмотрите на вопрос.' : 'Посмотрите на вопрос.', s: 40, c: COL.sub }, { k: 'gap', h: 8 }, ...IDEAS[p].map((q, i) => ({ k: 'row', one: 1, id: 'i' + i, t: q, go: () => ask1(q) })), { k: 'btns', l: [B('pn', p ? 'Раньше' : 'Ещё вопросы', () => show({ s: 'ideas', p: 1 - p }, 'same'), { rep: 1 }), bk()] }], say: 'Что можно спросить' }; },
@@ -659,23 +712,22 @@ VR = (() => {
       const l = LAW[s.id], t = l._sub.tower, is = (l.issues || [])[0], more = (l.issues || []).length - 1; law = s.id;
       const bad = l.risk >= 2, head = is ? (bad ? 'Проблема · предварительно' : 'Замечание · предварительно') : 'Предварительно';
       const long = l.t.length > 70, pos = list && list.i >= 0 && list.ids.length > 1 ? `${list.title} · ${list.i + 1} из ${list.ids.length}` : 'Закон';
-      const oth = [...new Set((l.issues || []).map(x => x.other).filter(x => x != null && LAW[x] && LAW[x]._sub))];
       return { place: t, b: [{ k: 'kick', t: pos, max: 1 }, { k: 'title', t: l.t, max: long ? 3 : 4, s: long ? 46 : 56 }, { k: 'gap', h: 4 }, { k: 'kv', n: 'Ведомство', t: long ? t.m.short : t.m.name, max: 2 }, { k: 'kv', n: 'Сфера', t: long ? t.dir.name : t.dir.name + ' · ' + l._sub.name, max: 2 }, { k: 'gap', h: 10 },
         { k: 'prob', h: head, t: is ? is.title + (more > 0 ? ` и ещё ${more}` : '') : 'Замечаний нет', s: is ? PLAIN[is.kind] || is.text : 'По названию закон ни с чем не пересекается. Текст ещё не проверяли.', c: COL.r[l.risk], max: 3 }, { k: 'gap', h: 16 },
-        { k: 'btns', l: [B('more', bad ? 'Что делать' : 'Подробнее', () => show({ s: 'more', id: s.id, at: bad ? 'fix' : null, p: 0 }), { fr: 1.2 }), B('next', 'Следующий', () => step(1), { rep: 1, fr: 1.2 }), bk({ fr: .85 })] },
-        oth.length ? { k: 'btns', l: [B('oth', oth.length > 1 ? `Связанные законы · ${oth.length}` : 'Открыть связанный закон', () => other())] } : null, oth.length ? null : is ? hint('почему', 'чем заменён', 'следующий') : hint('следующий', 'что ещё в этой сфере')],
+        { k: 'btns', s: 40, l: [tb({ fr: 1.15 }), B('more', 'Подробнее', () => show({ s: 'more', id: s.id, p: 0 }), { fr: 1.15 }), B('next', 'Следующий', () => step(1), { rep: 1, fr: 1.15 }), bk({ fr: .85 })] },
+        ],
         say: `${cut(l.t, 9)}. ${is ? is.title + (bad ? '. Проблема, предварительно' : '. Замечание, предварительно') : 'Замечаний нет. Предварительно'}` };
     },
     more: s => {
       const l = LAW[s.id], t = l._sub.tower; law = s.id;
-      const parts = []; (l.issues || []).forEach(i => parts.push({ k: 'why', h: i.title + ' · предварительно', a: PLAIN[i.kind] || '', t: i.text })); (l.fixes || []).forEach(f => parts.push({ k: 'fix', h: 'Что предлагается', t: f.prop })); parts.push({ k: 'name', h: 'Полное название', t: l.t });
+      const parts = []; (l.issues || []).forEach(i => parts.push({ k: 'why', h: i.title + ' · предварительно', a: PLAIN[i.kind] || '', t: i.text, o: i.other != null && LAW[i.other] && LAW[i.other]._sub ? i.other : null })); if (s.fix) (l.fixes || []).forEach(f => parts.push({ k: 'fix', h: 'Что предлагается', t: f.prop })); parts.push({ k: 'name', h: 'Полное название', t: l.t });
       if (s.at) { s.p = Math.max(0, parts.findIndex(x => x.k === s.at)); s.at = null; }
       const p = s.p = clamp(s.p, 0, parts.length - 1), x = parts[p];
       return { place: t, b: [{ k: 'kick', t: cut(l.t, 8), max: 1 }, { k: 'title', t: x.h, max: 2, s: 50 }, x.a ? { k: 'line', t: x.a, s: 44, max: 4 } : null, x.a ? { k: 'gap', h: 10 } : null, { k: 'line', t: x.t, s: x.t.length > 260 || x.a ? 40 : 44, c: x.a ? COL.sub : COL.tx, max: x.a ? 6 : 11 }, { k: 'gap', h: 16 },
-        { k: 'btns', l: [B('pn', p < parts.length - 1 ? `Дальше  ${p + 1}/${parts.length}` : 'Сначала', () => show({ s: 'more', id: s.id, p: p < parts.length - 1 ? p + 1 : 0 }, 'same'), { rep: 1, off: parts.length < 2 }), bk()] }],
+        { k: 'btns', l: [B('pn', p < parts.length - 1 ? `Дальше  ${p + 1}/${parts.length}` : 'Сначала', () => show({ s: 'more', id: s.id, fix: s.fix, p: p < parts.length - 1 ? p + 1 : 0 }, 'same'), { rep: 1, off: parts.length < 2 }), x.o != null ? B('oth', 'Тот закон', () => { list = { ids: [s.id, x.o], title: 'Связанные законы', i: 1 }; show({ s: 'law', id: x.o }); }, { tip: 'Открыть связанный закон' }) : null, bk()].filter(Boolean) }],
         say: x.k === 'why' && x.a ? x.a : x.h.replace(' · ', ', '), read: x.t };
     },
-    search: () => ({ b: [{ k: 'title', t: 'Поиск' }, { k: 'line', t: V.st === 'listen' || V.want ? 'Скажите: «найди про пенсии». Или выберите тему.' : 'Выберите тему взглядом.', max: 2 }, { k: 'gap', h: 14 },
+    search: () => ({ b: [{ k: 'title', t: 'Поиск' }, { k: 'line', t: INTRO.search, max: 2 }, { k: 'gap', h: 14 },
       ...[['Пенсии', 'Пособия'], ['Жильё', 'Здоровье'], ['Дети', 'Бизнес'], ['Транспорт', 'Страхование']].map(r => ({ k: 'btns', l: r.map(x => B('q' + x, x, () => find(x))) })),
       { k: 'btns', l: [B('mins', 'Министерства', () => show({ s: 'mins', p: 0 }), { fr: 1.4 }), bk()] }], say: V.want ? 'Поиск. Скажите: найди про пенсии' : 'Поиск. Выберите тему взглядом' }),
     mins: s => {
@@ -686,33 +738,32 @@ VR = (() => {
     filters: () => {
       const n = k => LAW.filter(l => l._sub && FLT[k].f(l) && inDir(l, fltDir)).length, F = k => B('f' + k, `${FLT[k].n} · ${n(k)}`, () => filterList(k), { off: !n(k), tip: { 3: 'Заменены, утратили силу или записаны дважды', 2: 'Похожи на другие или статус неясен', overlap: 'Два закона об одном и том же', dup: 'Почти одинаковые законы', 0: 'По названию всё в порядке' }[k] });
       const D = d => B('d' + d.id, d.name, () => { fltDir = fltDir === d.id ? null : d.id; show(cur, 'same'); }, { on: fltDir === d.id, two: 1, rep: 1 });
-      return { b: [{ k: 'title', t: 'Какие законы показать', s: 50 }, { k: 'line', t: 'Сначала сфера — можно пропустить', s: 38, c: COL.sub }, { k: 'gap', h: 4 }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(0, 3).map(D) }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(3).map(D) }, { k: 'line', t: 'Теперь состояние', s: 38, c: COL.sub }, { k: 'gap', h: 4 },
+      return { b: [{ k: 'title', t: 'Фильтры', s: 50 }, { k: 'line', t: INTRO.filters, s: 38, c: COL.sub }, { k: 'gap', h: 4 }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(0, 3).map(D) }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(3).map(D) }, { k: 'line', t: 'Теперь состояние', s: 38, c: COL.sub }, { k: 'gap', h: 4 },
         { k: 'btns', s: 38, h: 92, l: [F('3'), F('2')] }, { k: 'btns', s: 38, h: 92, l: [F('overlap'), F('dup')] }, { k: 'btns', s: 38, h: 92, l: [F('0'), bk()] }], say: 'Какие законы показать' };
     },
     eyes: () => {
       const ET = { Картинки: 'Сводит две картинки в одну, если двоится', Объём: 'Насколько город кажется объёмным', Карточки: 'Ближе — крупнее текст, дальше — спокойнее глазам', Взгляд: 'Сколько держать взгляд, чтобы открылось' };
       const S = (n, v, dec, inc, a, b) => ({ k: 'set', n, v, dec: B('-' + n, '−', () => { dec(); tune(); }, { off: a, rep: 1, tip: ET[n] }), inc: B('+' + n, '+', () => { inc(); tune(); }, { off: b, rep: 1, tip: ET[n] }) });
-      return { b: [{ k: 'title', t: 'Глаза' }, { k: 'line', t: 'Если двоится — меняйте «Картинки», пока не сойдётся.', s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 14 },
+      return { b: [{ k: 'title', t: 'Глаза' }, { k: 'line', t: INTRO.eyes, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 14 },
         S('Картинки', C.gap ? (C.gap > 0 ? 'врозь ' : 'вместе ') + Math.abs(C.gap) : 'обычно', () => { C.gap = Math.max(-10, C.gap - 2); }, () => { C.gap = Math.min(10, C.gap + 2); }, C.gap <= -10, C.gap >= 10),
         S('Объём', DEPTHN[C.depth], () => { C.depth--; }, () => { C.depth++; }, C.depth <= 0, C.depth >= 2),
         S('Карточки', NEARN[C.near], () => { C.near--; }, () => { C.near++; }, C.near <= 0, C.near >= 2),
         S('Взгляд', String(C.dwell).replace('.', ',') + ' с', () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) - 1]; }, () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) + 1]; }, C.dwell <= 1, C.dwell >= 2),
-        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
+        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' })] }, { k: 'btns', l: [B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
-    help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: 'Держите точку на доме, окне или кнопке — откроется.', s: 40, max: 2 }, { k: 'line', t: 'Голосом спрашивайте обычными словами.', s: 40, max: 2 }, { k: 'line', t: 'Джойстик: ✕ выбрать, ○ назад, стик — двигаться.', s: 40, max: 2 }, { k: 'gap', h: 14 },
-      { k: 'btns', l: [B('ideas', 'Что спросить', () => show({ s: 'ideas', p: 0 }), { pri: 1 }), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }))] }, { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('cen', 'Выровнять вид', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('snd', C.sound ? 'Озвучка: да' : 'Озвучка: нет', () => { C.sound = !C.sound; save(); if (!C.sound) hush(); show(cur, 'same'); }, { rep: 1, tip: 'Отвечать вслух или только на экране' }), bk()] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit)] }], say: 'Помощь. Голосом спрашивайте обычными словами' }),
+    help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите дом или тему. Скажите «расскажи», и я расскажу.', s: 40, max: 2 }, { k: 'gap', h: 14 },
+      { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('snd', C.sound ? 'Озвучка: да' : 'Озвучка: нет', () => { C.sound = !C.sound; save(); if (!C.sound) hush(); show(cur, 'same'); }, { rep: 1, tip: 'Рассказ голосом или только текстом' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit, { pri: 1, fr: 1.5 }), bk()] }] }),
     menu: () => ({ b: [{ k: 'title', t: 'Меню' }, ...[MENU.slice(0, 2), MENU.slice(2, 4), [MENU[4]]].map(r => ({ k: 'btns', l: r.map(([t, s]) => B('mm' + s, t, () => menuGo(s))).concat(r.length < 2 ? [bk()] : []) }))], say: 'Меню' }),
     tour: s => {
       const v = V.want, S = [
         ['Что это за город', 'Это законы Казахстана. Дом — ведомство, окно — закон.', 'Так сразу видно, где законы устарели, повторяются или спорят друг с другом.'],
         ['Выбирайте взглядом', 'Наведите точку на дом, окно или кнопку и подержите. Внизу заполнится кружок — и откроется.'],
         ['Что значат цвета', 'Красное окно — закон пора проверить. Жёлтое — есть замечание. Светлое — замечаний нет.', 'Цифра над домом — сколько законов пора проверить.'],
-        v ? ['Спрашивайте голосом', 'Обычными словами: «где больше всего проблем», «а наоборот», «почему», «что с ним делать», «назад».'] : ['Меню внизу', 'Опустите взгляд: там поиск, фильтры, настройка глаз, главная и помощь.'],
-        ['Если что-то не так', 'Двоится — меню «Глаза». Запутались — «Главная». Выйти — «Помощь», «Выйти из очков».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
+        ['Меню и голос', 'Опустите взгляд — там меню. ' + (v ? 'Голосом назовите дом или тему.' : 'Если двоится, откройте «Глаза».'), 'Голос сам не болтает. Хотите послушать — кнопка «Рассказать».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
       const end = () => { C.taught = C.taught2 = true; save(); home(); };
       return { b: [{ k: 'kick', t: `Шаг ${i + 1} из ${n}` }, { k: 'title', t: S[i][0] }, { k: 'line', t: S[i][1], s: 46, max: 4 }, S[i][2] ? { k: 'gap', h: 8 } : null, S[i][2] ? { k: 'line', t: S[i][2], s: 42, c: COL.sub, max: 3 } : null, { k: 'gap', h: 24 },
-        { k: 'btns', l: last ? [B('go', 'Экскурсия', () => { C.taught = C.taught2 = true; save(); hist = []; show({ s: 'guide', i: 0 }); hist = []; }, { pri: 1 }), B('skip', 'Сразу в город', end)] : [B('go', 'Дальше', () => show({ s: 'tour', i: i + 1 }, 'same'), { pri: 1, fr: 1.4 }), B('skip', 'Пропустить', end)] }], say: `${S[i][0]}. ${S[i][1]}` };
+        { k: 'btns', l: last ? [B('skip', 'В город', end, { pri: 1 })] : [B('go', 'Дальше', () => show({ s: 'tour', i: i + 1 }, 'same'), { pri: 1, fr: 1.4 }), B('skip', 'Пропустить', end)] }], say: `${S[i][0]}. ${S[i][1]}` };
     },
   };
   function tune() { save(); optics(); show(cur, 'same'); }
@@ -727,14 +778,15 @@ VR = (() => {
     if (cur.p + d < 0) return note('Это начало списка'); if (cur.p + d >= pages) return note('Это конец списка'); show({ ...cur, p: cur.p + d }, 'same');
   }
   function step(d, wantLaw) {
-    if (cur.s === 'tour') { if (d > 0) { if (cur.i < 4) show({ s: 'tour', i: cur.i + 1 }, 'same'); else press('skip'); } else if (cur.i) show({ s: 'tour', i: cur.i - 1 }, 'same'); return; }
+    if (cur.s === 'tour') { if (d > 0) { if (cur.i < 3) show({ s: 'tour', i: cur.i + 1 }, 'same'); else press('skip'); } else if (cur.i) show({ s: 'tour', i: cur.i - 1 }, 'same'); return; }
+    if (cur.s === 'dir') return sideGo(d);
     if (cur.s === 'guide') return d > 0 ? (cur.i < 5 ? show({ s: 'guide', i: cur.i + 1 }, 'same') : home()) : cur.i ? show({ s: 'guide', i: cur.i - 1 }, 'same') : note('Это первая остановка');
     if (cur.s === 'ideas') return press('pn');
     if (cur.s === 'mins') return turn(d);
     if (cur.s === 'list' && !wantLaw) return turn(d);
     if (cur.s === 'more') { if (d > 0 && !wantLaw) return press('pn'); }
     if (!list || !list.ids.length) list = { ids: LAW.filter(l => l._sub).map(l => l.id), title: 'Все законы', i: -1 };
-    const i = list.i + d; if (i >= list.ids.length) return note('Это последний закон в списке'); if (i < 0) return note('Это первый закон в списке'); openLaw(list.ids[i]);
+    const i = list.i + d; if (i >= list.ids.length) return note('Это последний закон в списке'); if (i < 0) return note('Это первый закон в списке'); quick = true; openLaw(list.ids[i]); quick = false;
   }
   function find(q) {
     const r = VRVoice.search(LAW, q).filter(x => LAW[x.id]._sub); if (!r.length) return note(`Не нашла: «${cut(q, 5)}»`);
@@ -758,17 +810,18 @@ VR = (() => {
     return r;
   }
   const subOf = t => ({ sub: `${zak(t.n)} · ${t.risky ? 'к проверке ' + t.risky : t.warn ? 'с замечаниями ' + t.warn : 'замечаний нет'}`, subc: COL.r[t.risky ? 3 : t.warn ? 2 : 0] });
-  function hitUI(p) { if (!p || p.dead) return null; const q = onPanel(p, H.yaw, H.pitch); if (!q) return null; const L = p.L || { W: p.c.width, H: p.c.height }; if (q.x < -30 || q.y < -30 || q.x > L.W + 30 || q.y > L.H + 30) return null; return { p, hit: p.hits.find(h => q.x > h.x - 6 && q.x < h.x + h.w + 6 && q.y > h.y - 6 && q.y < h.y + h.h + 6) || null }; }
+  function hitUI(p) { if (!p || p.dead || (FL && p !== ui.menu)) return null; const q = onPanel(p, H.yaw, H.pitch); if (!q) return null; const L = p.L || { W: p.c.width, H: p.c.height }; if (q.x < -30 || q.y < -30 || q.x > L.W + 30 || q.y > L.H + 30) return null; return { p, hit: p.hits.find(h => q.x > h.x - 6 && q.x < h.x + h.w + 6 && q.y > h.y - 6 && q.y < h.y + h.h + 6) || null }; }
   function look() {
-    for (const p of [ui.main, ui.menu]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep } : { none: 1, d: p.d }; }
-    if (ui.modal || worldFade > .3) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
+    for (const p of [ui.main, ui.menu, ...ui.side]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep } : { none: 1, d: p.d }; }
+    if (ui.modal || worldFade > .3 || FL) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
     const q = tmpQ.setFromAxisAngle(YA, P.base).multiply(H.q).clone(), o = P;
     const cast = (dx, dy) => { const d = new T.Vector3(dx, dy, -1).normalize().applyQuaternion(q); let b = null; for (const t of TOWERS) { const h = rayBox(o, d, t); if (h && (!b || h.d < b.d)) b = h; } return b; };
     let h = cast(0, 0);
-    if (!h && place && place.k === 'city') for (const [x, y] of [[.03, 0], [-.03, 0], [0, .03], [0, -.03]]) { h = cast(x, y); if (h) break; }   /* издалека дома мелкие — прощаем промах в 1,7° */
-    if (place && place.k === 'city') {
+    const wide = place && (place.k === 'city' || place.k === 'dir');
+    if (!h && wide) for (const [x, y] of [[.03, 0], [-.03, 0], [0, .03], [0, -.03]]) { h = cast(x, y); if (h) break; }   /* издалека дома мелкие — прощаем промах в 1,7° */
+    if (wide) {
       if (h) return { key: 'h:' + h.t.mk, t: h.t, label: h.t.m.short, ...subOf(h.t), go: () => openHouse(h.t), wd: h.d };
-      const fw = new T.Vector3(0, 0, -1).applyQuaternion(q); for (const s of ui.tags) { const v = s.position.clone().sub(tmpV.set(P.x, P.y, P.z)), di = v.length(); v.normalize(); const an = Math.acos(clamp(v.dot(fw), -1, 1)); if (an < 2.6 * D2R) return { key: 'd:' + s.userData.d.id, label: s.userData.d.name, sub: 'Список домов этой сферы', go: () => show({ s: 'mins', d: s.userData.d, p: 0 }), wd: di }; }
+      const fw = new T.Vector3(0, 0, -1).applyQuaternion(q); for (const s of ui.tags) { if (!s.visible) continue; const v = s.position.clone().sub(tmpV.set(P.x, P.y, P.z)), di = v.length(); v.normalize(); const an = Math.acos(clamp(v.dot(fw), -1, 1)); if (an < 2.6 * D2R) return { key: 'd:' + s.userData.d.id, label: s.userData.d.name, sub: 'Перелететь в этот район', go: () => show({ s: 'dir', d: s.userData.d }), wd: di }; }
       return { none: 1, wd: 900 };
     }
     if (h && h.law >= 0 && h.d < 1200) return { key: 'l:' + h.law, law: h.law, cell: h.cell, label: LAW[h.law].t, sub: (LAW[h.law].issues || []).length ? LAW[h.law].issues[0].title : 'Замечаний нет', subc: COL.r[LAW[h.law].risk], go: () => openLaw(h.law), wd: h.d, risk: LAW[h.law].risk };
@@ -786,7 +839,7 @@ VR = (() => {
     /* пока телефон вставляют в очки, ничего само не открывается */
     const idle = clock < 2.5 || (H.raw && !H.side); if (idle) { G.from = H.dir.clone(); G.wait = 0; }
     G.cool = Math.max(0, G.cool - dt);
-    if (G.from && H.dir.angleTo(G.from) > 2.5 * D2R) G.from = null; else if (G.from && ui.modal && (G.wait = (G.wait || 0) + dt) > 3) G.from = null;   /* в городе без движения головы ничего само не открывается */ if (!G.from) G.wait = 0;
+    if (G.from && H.dir.angleTo(G.from) > 2.5 * D2R) G.from = null; /* карточка открылась прямо под взглядом — ждём, пока человек шевельнёт головой: само ничего не нажимается */ if (!G.from) G.wait = 0;
     if (t.key && t.key === G.key) { G.lost = 0; if (!idle && !G.cool && !G.from) G.hold += dt; }
     else if (G.key && (G.lost += dt) < .18) { /* моргание и дрожь не сбрасывают кружок */ }
     else { G.key = t.key || null; G.hold = 0; G.lost = 0; G.t = t.key ? t : null; if (t.key) label(t.p ? t.b.tip || '' : t.label || '', t.p ? '' : t.sub, t.subc); }
@@ -803,7 +856,7 @@ VR = (() => {
     const ls = wrapT(t, 40, 600, W - 70, 2); g.font = font(40, 600); let w = Math.max(...ls.map(l => g.measureText(l).width)); if (sub) { g.font = font(36, 600); w = Math.max(w, g.measureText(sub).width); } w += 56; const h = ls.length * 50 + 24 + (sub ? 46 : 0);
     rr(g, (W - w) / 2, 2, w, h, 24); g.fillStyle = '#0a0f15'; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4); } ui.lab.material.map.needsUpdate = true;
   }
-  function tapNow() { const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
+  function tapNow() { if (FL) return fade(land, 4); const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
 
   /* ═══ голос ═══
      Слушает, пока человек в очках. Пока говорит сама — не слушает, чтобы не услышать себя.
@@ -865,30 +918,31 @@ VR = (() => {
   function answer(b) {
     const i = V.intent = b.i; if (i.act !== 'none') return run(i, b.a);
     const n = VRVoice.norm(b.a).split(' ').length; if (n > 10) return caption('Слышу: ' + cut(b.a, 8), 2, true);      /* разговор рядом, не нам */
-    if (i.maybe && i.maybe.length) return card({ keep: 1, title: 'Не совсем поняла', lines: [`Вы сказали: «${cut(b.a, 8)}». Может быть:`], rows: i.maybe.map(x => ({ t: x.n, go: () => { if (hist.length) cur = hist.pop(); run(x.a, x.n); } })), say: 'Не совсем поняла. Может быть: ' + i.maybe[0].n, hint: ['первое', 'назад'] });
-    note(`Не поняла. Спросите: «${TIPS[tipN++ % TIPS.length]}»`);
+    V.maybe = i.maybe && i.maybe[0] ? { a: i.maybe[0].a, t: now2() } : null;
+    note(V.maybe ? `Не поняла. Может, «${i.maybe[0].n}»? Скажите «да»` : 'Не поняла. Скажите иначе');
   }
+  const now2 = () => performance.now();
   const ask1 = q => answer(best([q]));
   function other() {
     if (law == null) return note('Сначала откройте закон'); const ids = [...new Set((LAW[law].issues || []).map(x => x.other).filter(x => x != null && LAW[x] && LAW[x]._sub))];
     if (!ids.length) return note('Связанных законов здесь нет'); if (ids.length > 1) return openList(ids, 'Связанные законы');
     const src = law; list = { ids: [src, ids[0]], title: 'Связанные законы', i: 1 }; show({ s: 'law', id: ids[0] });
   }
-  function turnBy(deg) { fade(() => { P.base += deg * D2R; }, 5); }
+  function turnBy(deg) { if (FL) return; fade(() => { P.base += deg * D2R; }, 5); }
   function stepTo(d) {
-    if (ui.modal) back(); const t = place && place.k === 'house' ? place.t : null, y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y), L = t ? Math.hypot(P.x - t.x, P.z - t.z) : 0, k = t ? (d > 0 ? Math.min(L * .3, L - t.w * .5 - 90) : L * .35) : 260;
+    if (FL) return; if (ui.modal) back(); const t = place && place.k === 'house' ? place.t : null, y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y), L = t ? Math.hypot(P.x - t.x, P.z - t.z) : 0, k = t ? (d > 0 ? Math.min(L * .3, L - t.w * .5 - 90) : L * .35) : 260;
     if (k < 20) return note('Ближе нельзя'); fade(() => { const n = WK.collide(P.x + fx * k * d, P.z + fz * k * d); P.x = n[0]; P.z = n[1]; }, 3); caption(d > 0 ? 'Подходим ближе' : 'Отходим дальше', 2);
   }
   function run(i, txt) {
-    const a = i.act;
+    const a = i.act; if (i.tell && /^(min|dir|find|sum|gloss|minwhy|rank|count|why|cmp)$/.test(a)) V.wantTell = 1;
     if (a === 'exit') return exit(); if (a === 'home') return home(); if (a === 'back') return back();
     if (a === 'next') return step(1, i.law); if (a === 'prev') return step(-1, true);
-    if (a === 'menu') return show({ s: 'menu' }); if (a === 'help' || a === 'eyes' || a === 'filters' || a === 'search') return cur.s === a ? say(ui.say) : show({ s: a });
+    if (a === 'menu') return show({ s: 'menu' }); if (a === 'help' || a === 'eyes' || a === 'filters' || a === 'search') return cur.s === a ? tell() : show({ s: a });
     if (a === 'tour') return show({ s: 'tour', i: 0 });
     if (a === 'min') { const t = TMAP[i.id]; if (!t) return note('Такого дома в городе нет');
       /* «а у минфина?» — тот же вопрос, другое ведомство */
-      if (V.q && /^(а|и|ну а) (у|в|во|что|как|насчет|по|если)/.test(VRVoice.norm(txt || '')) && /^(count|filter)$/.test(V.q.act)) return run({ ...V.q, m: i.id, d: null, q: '' }, ''); if (!i.list) return openHouse(t); quiet = true; openHouse(t); quiet = false; press('all'); return; }
-    if (a === 'dir') { const d = DIRS.find(x => x.id === i.id); return d && show({ s: 'mins', d, p: 0 }); }
+      if (V.q && /^(а|и|ну а) (у|в|во|что|как|насчет|по|если)/.test(VRVoice.norm(txt || '')) && /^(count|filter)$/.test(V.q.act)) return run({ ...V.q, m: i.id, d: null, q: '' }, ''); if (!i.list) return openHouse(t); openHouse(t); press('all'); return; }
+    if (a === 'dir') { const d = DIRS.find(x => x.id === i.id); return d && show({ s: 'dir', d }); }
     if (a === 'rank') return rank(i); if (a === 'count') return countQ(i); if (a === 'cmp') return compare(i.ids); if (a === 'sum') return summary(); if (a === 'first') return first(i.m); if (a === 'gloss') return gloss(i.k);
     if (a === 'guide') return show({ s: 'guide', i: 0 }); if (a === 'ideas') return show({ s: 'ideas', p: 0 }); if (a === 'minwhy') return minWhy(i.m); if (a === 'other') return other();
     if (a === 'invert') return V.q && V.q.act === 'rank' ? rank({ ...V.q, ord: V.q.ord === 'min' ? 'max' : 'min' }) : V.q && V.q.act === 'filter' ? filterList(V.q.f === '0' ? 'bad' : '0', V.q.m, V.q.d, V.q.q) : rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'min' });
@@ -900,35 +954,59 @@ VR = (() => {
     if (a === 'owner') return note(LAW[law]._sub.tower.m.name);
     if (a === 'nodata') return note('Этого в данных нет: только названия и связи законов');
     if (a === 'random') { const ids = ALLIDS().filter(id => LAW[id].risk >= 2); list = { ids, title: 'Проблемные законы', i: 0 }; return openLaw(ids[Math.floor(Math.random() * ids.length)]); }
-    if (a === 'talk') return note({ hi: 'Здравствуйте! Спросите: «где больше всего проблем»', thx: 'Пожалуйста!', who: 'Я голос этого города. Отвечаю по его законам', how: 'Хорошо. Спросите что-нибудь о законах', sorry: 'Простите. Скажите другими словами или «что спросить»', hear: 'Слышу вас хорошо' }[i.k]);
+    if (a === 'talk') return note({ hi: 'Здравствуйте! Посмотрите на дом или назовите тему', thx: 'Пожалуйста!', who: 'Я голос этого города. Отвечаю по его законам', how: 'Хорошо. Спросите что-нибудь о законах', sorry: 'Простите. Скажите другими словами', hear: 'Слышу вас хорошо' }[i.k]);
     if (a === 'turn') return turnBy(i.d === 6 ? 180 : i.d * 45); if (a === 'move') return stepTo(i.d);
     if (a === 'loud') { if (i.v) C.vol = clamp((C.vol || .9) + i.v * .25, .3, 1); if (i.r) C.rate = clamp((C.rate || 1.06) + i.r * .18, .7, 1.5); save(); return note(i.v > 0 ? 'Говорю громче' : i.v < 0 ? 'Говорю тише' : i.r > 0 ? 'Говорю быстрее' : 'Говорю медленнее'); }
-    if (a === 'hush') { hush(); caption('Молчу. Спросите, когда нужно', 2, true); return again(250); }
+    if (a === 'hush') { hush(); stopTell(); caption('Молчу', 2, true); return again(250); }
     if (a === 'filter') { if (i.f === 'all') { if (cur.s === 'house') return press('all'); fltDir = null; return filterList('all'); } return filterList(i.f, i.m, i.d, i.q); }
     if (a === 'find') { const r = VRVoice.search(LAW, i.q); if (!r.length && i.weak) return answer({ i: { act: 'none' }, a: txt || i.q }); return find(i.q); }
     if (a === 'pick') { const rows = ui.main ? ui.main.hits.filter(h => h.b.k === 'row') : [], h = i.i < 0 ? rows[rows.length - 1] : rows[i.i - 1]; return h ? h.b.go() : note('Такой строки нет'); }
-    if (a === 'more') return law != null ? (cur.s === 'more' ? press('pn') : show({ s: 'more', id: law, at: LAW[law].risk >= 2 ? 'fix' : null, p: 0 })) : note('Сначала откройте закон');
-    if (a === 'read') { const s = cur.s === 'more' ? SCREENS.more(cur).read : ui.say; return s ? say(s, true) : note('Здесь нечего читать'); }
-    if (a === 'repeat') return say(lastSay);
-    if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide') return say(ui.say); if (t && t.label) return note(cut(t.label, 10)); return note(place.k === 'city' ? 'Вы над городом' : place.t.m.short); }
-    if (a === 'open') { const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house') return press('all'); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на дом и скажите «открой»'); }
-    if (a === 'mute') { C.sound = false; save(); hush(); return caption('Озвучка выключена', 3); }
+    if (a === 'more') return law != null ? (cur.s === 'more' ? press('pn') : show({ s: 'more', id: law, at: 'fix', fix: 1, p: 0 })) : note('Сначала откройте закон');
+    if (a === 'read' || a === 'repeat' || a === 'tell') return V.tell ? null : tell();
+    if (a === 'side') return sideGo(i.d);
+    if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide' && cur.s !== 'dir') return note(ui.main ? ui.main.texts[0] : 'Вы на главной'); if (t && t.label) return note(cut(t.label, 10)); return note(place.t ? place.t.m.short : place.d ? place.d.name : 'Вы над городом'); }
+    if (a === 'open') { if (V.maybe && now2() - V.maybe.t < 9000) { const m = V.maybe.a; V.maybe = null; return run(m, ''); } const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house') return press('all'); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на дом и скажите «открой»'); }
+    if (a === 'mute') { C.sound = false; save(); stopTell(); hush(); return caption('Озвучка выключена', 3); }
     if (a === 'unmute') { C.sound = true; save(); return note('Озвучка включена'); }
     if (a === 'center') { recenter(); return caption('Вид выровнен', 2); }
-    if (a === 'depth' || a === 'near') { const k = a, v = clamp(C[k] + i.d, 0, 2); if (v === C[k]) return note('Дальше некуда'); C[k] = v; save(); optics(); quiet = true; show(cur, 'same'); quiet = false; return note(a === 'depth' ? 'Объём: ' + DEPTHN[v] : 'Карточки: ' + NEARN[v]); }
+    if (a === 'depth' || a === 'near') { const k = a, v = clamp(C[k] + i.d, 0, 2); if (v === C[k]) return note('Дальше некуда'); C[k] = v; save(); optics(); show(cur, 'same'); return note(a === 'depth' ? 'Объём: ' + DEPTHN[v] : 'Карточки: ' + NEARN[v]); }
   }
   /* ответ вслух: коротко и теми же словами, что на экране */
   let ruVoice = null;
   function pickVoice() { try { const vs = speechSynthesis.getVoices().filter(v => /^ru/i.test(v.lang)); ruVoice = vs.find(v => /enhanced|premium|natural/i.test(v.name)) || vs.find(v => /milena|katya|irina|google/i.test(v.name)) || vs[0] || null; } catch (e) {} }
   if (window.speechSynthesis) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} }
-  let sayId = 0, quiet = false;
+  const INTRO = { city: 'Посмотрите на дом или на район — и перелетим туда.', search: 'Можно искать по темам или по министерствам.', filters: 'Выберите сферу и состояние законов.', eyes: 'Если двоится, меняйте «Картинки», пока не сойдётся.', help: 'Здесь обучение, экскурсия и выход.' };
+  const TITLES = { city: 'Главная', search: 'Поиск', filters: 'Фильтры', eyes: 'Глаза', help: 'Помощь' };
+  const tb = o => B('tell', 'Рассказать', tell, { pri: 1, rep: 1, ...(o || {}) });
+  /* ——— «Рассказать»: о том, что сейчас перед глазами. Каждая фраза видна строкой внизу ——— */
+  function story() {
+    const s = cur.s, dot = x => String(x).replace(/\s*·\s*/g, ', ').replace(/[.\s]*$/, '.');
+    if (s === 'city') { const ids = ALLIDS(); return ['Это город законов Казахстана.', 'Каждый дом — ведомство, каждое окно — закон.', `Всего здесь ${zak(ids.length)}.`, `Красные окна — законы, которые пора проверить. Их ${num(ids, '3')}.`, 'Цифра над домом показывает, сколько таких внутри.']; }
+    if (s === 'dir') { const d = cur.d, ids = d.towers.flatMap(lawsOf), top = d.towers.slice().sort((a, b) => b.risky - a.risky)[0], n = num(ids, '3'); return [`Район «${d.name}».`, `Здесь ${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')} и ${zak(ids.length)}.`, n ? `Проверить пора ${n}.` : 'Срочно проверять нечего.', top.risky ? `Больше всего таких здесь: ${top.m.short}, ${top.risky}.` : null]; }
+    if (s === 'house') { const t = cur.t, ids = lawsOf(t), a = num(ids, '3'), b = num(ids, '2'), rs = reasons(ids); return [dot(t.m.name), `Здесь ${zak(ids.length)}.`, a ? `Проверить пора ${a}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', rs.length ? `Чаще всего они ${WHYN[rs[0].f]}. Таких ${rs[0].n}.` : null, `Темы: ${t.subs.slice(0, 4).map(x => x.name.toLowerCase()).join('; ')}.`]; }
+    if (s === 'law') { const l = LAW[cur.id], is = (l.issues || [])[0]; return [dot(cut(l.t, 18)), dot(l._sub.tower.m.name), is ? dot(is.title) : 'Замечаний нет.', is ? PLAIN[is.kind] || is.text : 'По названию закон ни с чем не пересекается.', is ? 'Это предварительный вывод.' : null]; }
+    if (s === 'list') { const L = cur.l; return [dot(L.title), `Здесь ${zak(L.ids.length)}.`, 'Первые из них:', ...L.ids.slice(cur.p * PER, cur.p * PER + 3).map(id => dot(cut(LAW[id].t, 11)))]; }
+    if (INTRO[s]) return [TITLES[s] + '.', INTRO[s]];
+    if (s === 'guide') { const g = guideStep(cur.i); return [g.t + '.', g.l]; }
+    /* остальные карточки читаем как написано, без кнопок */
+    const btn = new Set(ui.main ? ui.main.hits.filter(h => h.b.k !== 'row').map(h => h.b.t) : []); return (ui.main ? ui.main.texts : []).filter(t => t && !btn.has(t) && !/^[−+‹›]$/.test(t)).slice(0, 7).map(dot);
+  }
+  /* фраза целиком должна помещаться в две строки подписи */
+  function pieces(list) {
+    const out = []; list.filter(Boolean).forEach(t => String(t).split(/(?<=[.!?;])\s+/).forEach(x => { while (x.length > 84) { let k = x.lastIndexOf(', ', 84); if (k < 30) k = x.lastIndexOf(' ', 84); out.push(x.slice(0, k + 1).trim()); x = x.slice(k + 1).trim(); } if (x) out.push(x); })); return out;
+  }
+  function tell() {
+    if (V.tell) return stopTell(); const q = pieces(story()); if (!q.length) return; V.wantTell = 0; V.tell = { q, i: 0 }; drawMenu(); tellNext();
+  }
+  function tellNext() { const t = V.tell; if (!t || !on) return; if (t.i >= t.q.length) return stopTell(); const x = t.q[t.i++]; caption(x, 60); say(x, () => { if (V.tell === t) setTimeout(() => { if (V.tell === t) tellNext(); }, 180); }); }
+  function stopTell() { V.wantTell = 0; V.hello = null; if (!V.tell) { if (V.talk) { hush(); again(220); } return; } V.tell = null; hush(); caption(''); if (ui.menu) drawMenu(); again(220); }
+  let sayId = 0;
   function hush() { sayId++; V.talk = false; try { if (N()) N().hush(); else if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} }
-  function say(t, long) {
-    if (!t || quiet) return; lastSay = t; t = String(t).replace(/[«»]/g, '').replace(/\s*·\s*/g, ', ');
-    if (!long && t.length > 150) t = t.slice(0, 150).replace(/\s+\S*$/, '');
-    api.said = t; if (!C.sound || !(N() ? N().say : window.speechSynthesis)) { if (V.want && !V.rec) again(200); return; }
+  function say(t, cb) {
+    if (!t) return; t = String(t).replace(/[«»]/g, '').replace(/\s*·\s*/g, ', '); api.said = t;
+    if (!C.sound || !(N() ? N().say : window.speechSynthesis)) { const id = ++sayId; if (V.want && !V.rec) again(200); if (cb) setTimeout(() => { if (id === sayId) cb(); }, 1100 + t.length * 62); return; }
     hush(); const id = ++sayId; V.talk = true; V.id++; unhear(); vset(V.st === 'sleep' ? 'sleep' : V.st === 'denied' ? 'denied' : 'wait');
-    const fin = () => { if (id !== sayId) return; sayId++; V.talk = false; if (!on) return; vset(V.st); again(220); };
+    const fin = () => { if (id !== sayId) return; sayId++; V.talk = false; if (!on) return; vset(V.st); if (cb) cb(); else again(220); };
     setTimeout(fin, 2500 + t.length * 110);                /* если телефон не сообщит об окончании — не молчать вечно */
     try { if (N()) return void N().say(t, C.rate, C.vol).then(fin, fin); const u = new SpeechSynthesisUtterance(t); u.lang = 'ru-RU'; if (ruVoice) u.voice = ruVoice; u.rate = C.rate || 1.06; u.volume = C.vol || .9; u.onend = u.onerror = fin; api._u = u; speechSynthesis.speak(u); } catch (e) { fin(); }
   }
@@ -948,9 +1026,10 @@ VR = (() => {
     J.b = g.buttons.map(b => b.pressed);
     J.mx = DZ(g.axes[0]); J.my = DZ(g.axes[1]); J.up = std ? (g.buttons[7] ? g.buttons[7].value : 0) - (g.buttons[6] ? g.buttons[6].value : 0) : 0;
     /* правый стик поворачивает шагом через мягкое затемнение: плавное вращение всего мира укачивает */
-    const r = DZ(g.axes[2]); if (Math.abs(r) > .6 && !J.turn && !fadeTo) { J.turn = 1; const s = -Math.sign(r) * 30 * D2R; fade(() => { P.base += s; }, 9); } else if (Math.abs(r) < .3) J.turn = 0;
+    const r = DZ(g.axes[2]); if (Math.abs(r) > .6 && !J.turn && !fadeTo && !FL) { J.turn = 1; const s = -Math.sign(r) * 30 * D2R; fade(() => { P.base += s; }, 9); } else if (Math.abs(r) < .3) J.turn = 0;
   }
   function move(dt) {
+    if (FL) { ui.vig.material.opacity += ((FL.v || 0) * .72 - ui.vig.material.opacity) * Math.min(1, dt * 4); ui.vig.visible = ui.vig.material.opacity > .02; return; }
     const free = !ui.modal && worldFade < .3, sp = clamp(P.y * .55, 34, 240), y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y);
     const mx = free ? J.mx || 0 : 0, my = free ? -(J.my || 0) : 0, e = Math.min(1, dt * 3.2);
     P.vx += ((fx * my - fz * mx) * sp - P.vx) * e; P.vz += ((fz * my + fx * mx) * sp - P.vz) * e; P.vy += ((free ? J.up || 0 : 0) * sp * .6 - P.vy) * e;
@@ -987,21 +1066,29 @@ VR = (() => {
         o.position.set(k.d.ca * k.s - k.d.sa * k.lane, .6, k.d.sa * k.s + k.d.ca * k.lane); o.rotation.set(0, -k.d.ang + (k.dir > 0 ? 0 : Math.PI), 0); o.scale.set(k.long ? 36 : 24, k.long ? 13 : 8.4, 10); o.updateMatrix(); R.carMesh.setMatrixAt(k.i, o.matrix); }
       R.carMesh.instanceMatrix.needsUpdate = true;
     }
-    const far = place && place.k === 'city' && !ui.modal;
+    const inDir2 = place && place.k === 'dir' ? place.d : null, far = !!(place && (place.k === 'city' || inDir2) && (!ui.modal || FL));
+    for (const s of ui.names) { s.visible = !!inDir2 && !FL && !ui.modal && s.userData.t.dir === inDir2; if (s.visible) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = d * Math.tan(D2R) / 25; s.scale.set(s.userData.w * u, s.userData.h * u, 1); } }
     for (const s of ui.pins) { s.visible = far; if (far) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = Math.max(26, d * Math.tan(2.5 * D2R)); s.scale.set(u, u, 1); } }
-    for (const s of ui.tags) { s.visible = far; if (far) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = d * Math.tan(D2R) / 25; s.scale.set(s.userData.w * u, s.userData.h * u, 1); } }
+    for (const s of ui.tags) { s.visible = far && s.userData.d !== inDir2; if (far) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = d * Math.tan(D2R) / 25; s.scale.set(s.userData.w * u, s.userData.h * u, 1); } }
   }
   function uiFrame(dt) {
+    if (FL) flyStep(dt);
+    H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
+    /* представиться или рассказать — когда уже прилетели */
+    if (!FL && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const k = V.hello; V.hello = null; if (k === 'city') caption(`${TITLES[k]}. ${INTRO[k]}`, 7); if (C.sound) say(`${TITLES[k]}. ${INTRO[k]}`); } }
     /* переход: город мягко гаснет и загорается уже на новом месте; карточка при этом не дёргается */
     if (worldFade !== fadeTo) { worldFade = fadeTo ? Math.min(1, worldFade + dt * fadeV) : Math.max(0, worldFade - dt * fadeV * .75); if (worldFade >= 1 && fadeTo) { const cb = fadeCb; fadeCb = null; if (cb) cb(); fadeTo = 0; } }
-    const want = Math.max(ui.modal ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade, ui.dimA); ui.dim.visible = ui.dim.material.opacity > .01;
-    for (const p of [ui.main, cap.p]) if (p && p.a < 1) { p.a = Math.min(1, p.a + dt * 4); p.me.material.opacity = p.a; }
+    const want = Math.max(ui.modal && !FL ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade, ui.dimA); ui.dim.visible = ui.dim.material.opacity > .01;
+    /* в полёте карточки нет; у дома плашка бледнеет, пока смотрят на окно, и не мешает подписи */
+    const faint = G.now && !G.now.p && (G.pr || 0) > 0;
+    for (const p of [ui.main, cap.p, ...ui.side]) if (p) { p.a = FL && p !== cap.p ? 0 : Math.min(1, p.a + dt * (p === cap.p ? 4 : 2.4)); p.k = (p.k == null ? 1 : p.k) + ((faint && (p.low || p.off) ? .1 : 1) - (p.k == null ? 1 : p.k)) * Math.min(1, dt * 9); p.me.material.opacity = p.a * p.k; }
     ui.dying = ui.dying.filter(p => { p.a -= dt * 7; p.me.material.opacity = Math.max(0, p.a); if (p.a <= 0) { kill(p); return false; } return true; });
     if (cap.p && (cap.left -= dt) <= 0) { cap.p.dead = true; ui.dying.push(cap.p); cap.p = null; cap.t = ''; }
     /* отвернулись надолго — карточка и меню плавно подъезжают следом */
     const off = wrapA(H.yaw - ui.menuYaw), lowLook = H.pitch < -19 * D2R; if (Math.abs(off) > 30 * D2R && !lowLook) ui.mv = 1; else if (Math.abs(off) < 3 * D2R || lowLook) ui.mv = 0;
     if (ui.mv) ui.menuYaw += off * Math.min(1, dt * 2.5); if (Math.abs(wrapA(ui.menu.yaw - ui.menuYaw)) > 1e-4) { ui.menu.yaw = ui.menuYaw; put(ui.menu); }
-    if (ui.main) { const o = wrapA(H.yaw - ui.main.yaw); if (Math.abs(o) > 48 * D2R) ui.pt = (ui.pt || 0) + dt; else if (!ui.pm) ui.pt = 0; if (ui.pt > 1.1) ui.pm = 1; if (ui.pm) { ui.main.yaw += o * Math.min(1, dt * 2.5); ui.yaw = ui.main.yaw; put(ui.main); if (Math.abs(o) < 3 * D2R) { ui.pm = 0; ui.pt = 0; } } }
+    for (const p of ui.side) if (ui.main && Math.abs(p.yaw - ui.main.yaw - p.off) > 1e-4) { p.yaw = ui.main.yaw + p.off; put(p); }
+    if (ui.main && !FL) { const o = wrapA(H.yaw - ui.main.yaw); if (Math.abs(o) > 48 * D2R) ui.pt = (ui.pt || 0) + dt; else if (!ui.pm) ui.pt = 0; if (ui.pt > 1.1) ui.pm = 1; if (ui.pm) { ui.main.yaw += o * Math.min(1, dt * 2.5); ui.yaw = ui.main.yaw; put(ui.main); if (Math.abs(o) < 3 * D2R) { ui.pm = 0; ui.pt = 0; } } }
   }
   /* если телефон не успевает, понижаем чёткость, а не плавность */
   const Q = { n: 0, s: 0 };
@@ -1011,5 +1098,5 @@ VR = (() => {
     head(dt); pad(); if (!on) return; move(dt); uiFrame(dt); anim(dt); gaze(dt); if (!on) return; voiceBeat(); if (!api.skip) render(); perf(dt);
     if (!api.warned && TOUCH && !H.raw && clock > 3 && !api.fixed) { api.warned = 1; caption('Датчик поворота молчит. Ведите пальцем по экрану.', 6); }
   }
-  return Object.assign(api, { px: M_PX, open: openLaw, frame, ask, enter, exit, heard, run, ui, H, P, G, V, E, C, cap, J, optics, recenter, state: () => ({ cur, hist: hist.length, list, law, place, worldFade, modal: ui.modal, say: ui.say, texts: (ui.main ? ui.main.texts : []).concat(cap.t ? [cap.t] : []), hits: ui.main ? ui.main.hits.map(h => h.b.id) : [] }) });
+  return Object.assign(api, { flying: () => !!FL, px: M_PX, open: openLaw, frame, ask, enter, exit, heard, run, ui, H, P, G, V, E, C, cap, J, optics, recenter, state: () => ({ cur, hist: hist.length, list, law, place, worldFade, modal: ui.modal, say: ui.say, texts: (ui.main ? ui.main.texts : []).concat(cap.t ? [cap.t] : []), hits: ui.main ? ui.main.hits.map(h => h.b.id) : [] }) });
 })();
