@@ -1,0 +1,25 @@
+{
+  "name": "zakon-gorod-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Город законов — приложение для iPhone и Android с режимом очков",
+  "scripts": {
+    "build": "node ../build.mjs",
+    "sync": "npm run build && cap sync",
+    "android": "npm run sync && cap open android",
+    "ios": "npm run sync && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^9.0.0",
+    "@capacitor-community/speech-recognition": "^9.0.0",
+    "@capacitor-community/text-to-speech": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/screen-orientation": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
+    "esbuild": "^0.28.2"
+  }
+}

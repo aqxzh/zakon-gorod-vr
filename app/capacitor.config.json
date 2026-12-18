@@ -1,0 +1,8 @@
+{
+  "appId": "kz.zakongorod.app",
+  "appName": "Город законов",
+  "webDir": "www",
+  "backgroundColor": "#101621",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" }
+}

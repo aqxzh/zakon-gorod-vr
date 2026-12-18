@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Город законов</string>
+    <string name="title_activity_main">Город законов</string>
+    <string name="package_name">kz.zakongorod.app</string>
+    <string name="custom_url_scheme">kz.zakongorod.app</string>
+</resources>
