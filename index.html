@@ -3300,7 +3300,8 @@ const WK = (() => {
     const l = LAW[id], so = l._sub, c = l._q % t.wcols, i = so.wr0 + Math.floor(l._q / t.wcols), fr = (c + .5) / t.wcols, hw = t.w / 2, hd = t.d / 2;
     const a = Q4[f], b = Q4[(f + 1) & 3], n = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];
     const p = loc(t, (a[0] + (b[0] - a[0]) * fr) * hw, (a[1] + (b[1] - a[1]) * fr) * hd);
-    return { x: p[0], y: (i + .47) / t.wrows * t.h, z: p[1], nx: n[0] * t.cr - n[1] * t.sr, nz: n[0] * t.sr + n[1] * t.cr, ww: (f & 1 ? t.d : t.w) / t.wcols * .48, wh: t.h / t.wrows * .46 };
+    const y0 = Math.min(t.h * .15, 22), fh = (t.h - y0) / t.wrows;      /* первый ряд начинается над цоколем — как нарисовано */
+    return { x: p[0], y: y0 + (i + .5) * fh, z: p[1], nx: n[0] * t.cr - n[1] * t.sr, nz: n[0] * t.sr + n[1] * t.cr, ww: (f & 1 ? t.d : t.w) / t.wcols * .48, wh: fh * .46 };
   }
 
   /* ——— сборка города ——— */
@@ -3768,7 +3769,8 @@ const WK = (() => {
     const hu = org[0] + dir[0] * t0, hv = org[1] + dir[1] * t0, hy = org[2] + dir[2] * t0, res = { t, tt: t0, law: -1 };
     if (ax === 2) return res;
     const fr = ax === 0 ? (hu > 0 ? (hv + t.d / 2) / t.d : (t.d / 2 - hv) / t.d) : (hv < 0 ? (hu + t.w / 2) / t.w : (t.w / 2 - hu) / t.w);
-    const c = clamp(Math.floor(fr * t.wcols), 0, t.wcols - 1), i = clamp(Math.floor(hy / t.h * t.wrows), 0, t.wrows - 1);
+    const y0 = Math.min(t.h * .15, 22); if (hy < y0) return res;              /* цоколь: окон нет, это просто дом */
+    const c = clamp(Math.floor(fr * t.wcols), 0, t.wcols - 1), i = clamp(Math.floor((hy - y0) / (t.h - y0) * t.wrows), 0, t.wrows - 1);
     for (const so of t.subs) if (i >= so.wr0 && i < so.wr0 + so.wrows) { const q = (i - so.wr0) * t.wcols + c; if (q < so.laws.length) res.law = so.laws[q]; break; }
     return res;
   }
@@ -4301,7 +4303,7 @@ const WK = (() => {
     rdrInfo: () => ({ shadows: shadowsOn, mapEnabled: rdr && rdr.shadowMap.enabled, lightCast: sunL && sunL.castShadow, meshes: city ? city.children.length : 0, casters: city ? city.children.filter(m => m.castShadow).length : 0, tris: rdr && rdr.info.render.triangles }),
     dbg: () => ({ scene: scn, cam: cam3, city }),
     /* для режима очков (vr.js): сцена и её живые части, без копирования кода */
-    parts: () => ({ T, rdr, scn, city, win, cars, carMesh, stars, sunL, texStone, texGround, tags: tagEls }), collide, clearRay, leaveIn, tourStop };
+    parts: () => ({ T, rdr, scn, city, win, cars, carMesh, stars, sunL, texStone, texGround, tags: tagEls }), collide, clearRay, leaveIn, tourStop, rayTower, winPos };
 })();
 
 /* ——— запуск ——— */
