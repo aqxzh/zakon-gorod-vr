@@ -391,7 +391,7 @@ VR = (() => {
   function buildUI() {
     QX = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2); ZA = new T.Vector3(0, 0, 1); YA = new T.Vector3(0, 1, 0); tmpV = new T.Vector3(); tmpQ = new T.Quaternion();
     H.q = null; H.raw = null; H.my = H.mp = 0; H.yaw0 = null; H.flat = true; H.side = false; H.ang = 0; cssTurn = turnWant = 0;
-    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.lifting = 0; MO = null; DV = null; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; cap.p = null;
+    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.lifting = 0; MO = null; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; cap.p = null;
     scn.add(ui.g); scn.add(ui.h);
     /* затемнение города под карточкой и при переходах */
     ui.dim = new T.Mesh(new T.PlaneGeometry(8, 8), flatMat({ color: 0x05090e, opacity: 1 })); ui.dim.position.z = -1; ui.dim.renderOrder = 1000; ui.dim.frustumCulled = false; ui.h.add(ui.dim);
@@ -512,7 +512,9 @@ VR = (() => {
      а края поля зрения темнеют: так в очках меньше укачивает. Высоту подбираем так, чтобы не задеть ни один дом */
   let FL = null, quick = false;
   const soft = u => u * u * u * (u * (u * 6 - 15) + 10);
-  const flyAt = (f, e) => { if (f.slide) return { x: lerp(f.a.x, f.b.x, e), z: lerp(f.a.z, f.b.z, e), y: lerp(f.a.y, f.b.y, e) }; const h = e < .12 ? 0 : e > .88 ? 1 : (k => k * k * (3 - 2 * k))((e - .12) / .76); return { x: lerp(f.a.x, f.b.x, h), z: lerp(f.a.z, f.b.z, h), y: lerp(f.a.y, f.b.y, e) + f.up * (1 - Math.pow(2 * e - 1, 4)) }; };
+  /* ход без рывков: мягкий разгон, ровная середина, мягкая остановка. Середина не «стреляет», поэтому можно лететь быстрее */
+  const glide = (u, a) => { const V = 1 / (1 - a), s = x => x * x * x - x * x * x * x / 2; u = clamp(u, 0, 1); return u < a ? V * a * s(u / a) : u > 1 - a ? 1 - V * a * s((1 - u) / a) : V * (u - a / 2); };
+  const flyAt = (f, u) => { const e = glide(u, .4); if (f.slide) return { x: lerp(f.a.x, f.b.x, e), z: lerp(f.a.z, f.b.z, e), y: lerp(f.a.y, f.b.y, e) }; const h = glide((u - .05) / .9, .42); return { x: lerp(f.a.x, f.b.x, h), z: lerp(f.a.z, f.b.z, h), y: lerp(f.a.y, f.b.y, e) + f.up * (1 - Math.pow(2 * e - 1, 4)) }; };
   function clearPath(f) {
     for (let k = 1; k < 60; k++) { const p = flyAt(f, k / 60); for (const t of TOWERS) { const dx = p.x - t.x, dz = p.z - t.z; if (p.y < t.h + t.ch + 30 && Math.abs(dx * t.cr + dz * t.sr) < t.w / 2 + 34 && Math.abs(-dx * t.sr + dz * t.cr) < t.d / 2 + 34) return false; } } return true;
   }
@@ -520,17 +522,17 @@ VR = (() => {
     const dist = Math.hypot(pose.x - P.x, pose.z - P.z), front = clamp(H.body || 0, -1.2, 1.2), b1 = -pose.yaw - Math.PI / 2 - front, dB = wrapA(b1 - P.base);
     const f = { pl, pose, front, a: { x: P.x, y: P.y, z: P.z, base: P.base, fog: scn.fog.density }, b: { x: pose.x, y: pose.y, z: pose.z }, dB, fog: fogOf(pl), up: clamp(dist * .12, 18, 130), t: 0 };
     for (let g = 0; g < 24 && !clearPath(f); g++) f.up += 32;
-    f.dur = clamp(1.9 + (dist + f.up * 1.5) / 400 + Math.abs(dB) * .85, 2.4, 6); P.vx = P.vz = P.vy = 0; FL = f;
+    f.dur = Math.max(clamp(1.35 + (dist + f.up * 1.5) / 620, 2.2, 3.9), Math.abs(dB) / D2R * 1.67 / 62); P.vx = P.vz = P.vy = 0; FL = f;
   }
   /* от дома к этажу и обратно: короткий плавный ход по прямой */
   function slideTo(pl, pose) {
     const front = MO.front || 0, dB = wrapA(-pose.yaw - Math.PI / 2 - front - P.base), dist = Math.hypot(pose.x - P.x, pose.z - P.z, pose.y - P.y);
-    FL = { pl, pose, front, slide: 1, a: { x: P.x, y: P.y, z: P.z, base: P.base, fog: scn.fog.density }, b: { x: pose.x, y: pose.y, z: pose.z }, dB, fog: fogOf(pl), up: 0, t: 0, dur: clamp(.9 + dist / 420, 1.1, 2.1) }; P.vx = P.vz = P.vy = 0;
+    FL = { pl, pose, front, slide: 1, a: { x: P.x, y: P.y, z: P.z, base: P.base, fog: scn.fog.density }, b: { x: pose.x, y: pose.y, z: pose.z }, dB, fog: fogOf(pl), up: 0, t: 0, dur: clamp(.8 + dist / 520, 1, 1.7) }; P.vx = P.vz = P.vy = 0;
   }
   function flyStep(dt) {
     const f = FL; f.t += dt; if (!MO && opened(f.pl) && f.t > f.dur * .74) moOpen(f.pl.t, f.pl.k === 'in' ? f.pl.f : -1);      /* подлетаем — и здание уже раскрывается */
-    const u = clamp(f.t / f.dur, 0, 1), e = soft(u), p = flyAt(f, e); f.v = Math.sin(Math.PI * u);
-    P.x = p.x; P.y = p.y; P.z = p.z; P.base = f.a.base + f.dB * soft(clamp((u - .03) / .94, 0, 1)); scn.fog.density = lerp(f.a.fog, f.fog, e); if (u >= 1) land();
+    const u = clamp(f.t / f.dur, 0, 1), e = glide(u, .4), p = flyAt(f, u); f.v = Math.sin(Math.PI * u);
+    P.x = p.x; P.y = p.y; P.z = p.z; P.base = f.a.base + f.dB * glide(u, .4); scn.fog.density = lerp(f.a.fog, f.fog, e); if (u >= 1) land();
   }
   function land() { const f = FL; if (!f) return; FL = null; P.x = f.pose.x; P.y = f.pose.y; P.z = f.pose.z; P.base = f.a.base + f.dB; P.vx = P.vz = P.vy = 0; arrive(f.pl, f.front); if (f.then) slideTo(place, poseOf(place)); }
   function arrive(pl, front) {
@@ -541,19 +543,24 @@ VR = (() => {
   /* ——— здание раскрывается по этажам, как на сайте ———
      Не макет, а тот самый дом, который стоит в городе, на своём месте: город вокруг гаснет, этажи расходятся,
      слева — темы. Выбрали тему — подлетаем к её этажу, всё, что выше, растворяется, и на этаже встают листы-законы */
-  let MO = null, DV = null;
+  let MO = null;
   const MD = 7, TOPP = 16, BOTP = -20, TX = 11, PPD = 18, INK = ['#1d7a55', '#2b5f9e', '#9a5b00', '#b3261e'], STW = ['Без замечаний', 'Есть смежный', 'Есть замечание', 'Пора проверить'];
   const tan = a => Math.tan(a * D2R);
   const moMat = o => new T.MeshBasicMaterial({ transparent: true, fog: false, toneMapped: false, ...o });
   function moMesh(g, m, ord, par) { const x = new T.Mesh(g, m); x.renderOrder = ord; x.frustumCulled = false; (par || MO.root).add(x); return x; }
   function moTex(w, h, fn) { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.anisotropy = Math.min(8, rdr.capabilities.getMaxAnisotropy()); return t; }
   /* подпись-пилюля; одна строка, длинные названия чуть мельче, а не в две строки */
+  const cssv = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
   function moPill(lines, o) {
-    const pd = o.pd || 26, ms = document.createElement('canvas').getContext('2d'), L = lines.map(l => { let z = l.s; const w = () => { ms.font = font(z, l.w || 600); return ms.measureText(l.t).width + (l.n ? ms.measureText('  ' + l.n).width : 0); }; while (z > (l.min || z) && w() > o.max) z--; return { ...l, s: z, wd: w() }; }), w = Math.ceil(Math.max(...L.map(l => l.wd)) + pd * 2 + (o.dot ? 34 : 0)), h = Math.ceil(L.reduce((a, l) => a + l.s * 1.28, 0) + (o.pv || 20));
-    const tx = moTex(w, h, g => { rr(g, 2, 2, w - 4, h - 4, Math.min(h / 2 - 2, 30)); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); let y = (o.pv || 20) / 2; if (o.dot) { g.beginPath(); g.arc(pd + 6, h / 2, 10, 0, 6.2832); g.fillStyle = o.dot; g.fill(); }
-      L.forEach(l => { const x = pd + (o.dot ? 34 : 0); g.textAlign = 'left'; g.font = font(l.s, l.w || 600); g.fillStyle = l.c || COL.tx; const x0 = o.mid ? (w - l.wd) / 2 : x; g.fillText(l.t, x0, y + l.s * .98); if (l.n) { g.fillStyle = COL.sub; g.fillText(l.n, x0 + l.wd - g.measureText(l.n).width, y + l.s * .98); } y += l.s * 1.28; }); });
-    const u = D2R / PPD, m = moMesh(new T.PlaneGeometry(w * u, h * u), moMat({ map: tx, opacity: 0, depthTest: false, depthWrite: false }), 950); m.userData = { w: w / PPD, h: h / PPD, u }; return m;
+    const K = { bg: cssv('--card') || (DARK ? '#161d2a' : '#ffffff'), ink: cssv('--ink'), sub: cssv('--ink2'), r3: cssv('--r3') }, fnt = (l, z) => l.it ? `italic 500 ${z}px ${cssv('--serif') || 'Georgia, serif'}` : font(z, l.w || 600);
+    const pd = o.pd || 26, ms = document.createElement('canvas').getContext('2d'), parts = l => l.p || [[l.t, l.c]], L = lines.map(l => { let z = l.s; const w = () => { ms.font = fnt(l, z); return parts(l).reduce((a, q) => a + ms.measureText(q[0]).width, 0); }; while (z > (l.min || z) && w() > o.max) z--; return { ...l, s: z, wd: w() }; }), w = Math.ceil(Math.max(...L.map(l => l.wd)) + pd * 2 + (o.dot ? 34 : 0)), h = Math.ceil(L.reduce((a, l) => a + l.s * 1.28, 0) + (o.pv || 20));
+    const tx = moTex(w, h, g => { rr(g, 2, 2, w - 4, h - 4, L.length > 1 ? 24 : Math.min(h / 2 - 2, 40)); g.fillStyle = K.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = DARK ? '#34445a' : '#c3ccd8'; g.stroke(); let y = (o.pv || 20) / 2; if (o.dot) { g.beginPath(); g.arc(pd + 6, y + L[0].s * .64, 10, 0, 6.2832); g.fillStyle = o.dot; g.fill(); }
+      L.forEach(l => { let x = pd + (o.dot ? 34 : 0); g.textAlign = 'left'; g.font = fnt(l, l.s); parts(l).forEach(q => { g.fillStyle = K[q[1]] || q[1] || K.ink; g.fillText(q[0], x, y + l.s * .98); x += g.measureText(q[0]).width; }); y += l.s * 1.28; }); });
+    const u = D2R / PPD, m = moMesh(new T.PlaneGeometry(w * u, h * u), moMat({ map: tx, opacity: 0, depthTest: false, depthWrite: false }), 950); m.userData = { w: w / PPD, h: h / PPD, u, txt: lines.map(l => parts(l).map(q => q[0]).join('')).join(' | ') }; return m;
   }
+  /* вторая строка подписи — слово в слово как на карте сайта: «6 НПА · 1 к проверке» */
+  const npa = (a, r) => ({ s: 32, min: 26, w: 500, p: [[a.toUpperCase(), 'sub'], ...(r ? [[' · ', 'sub'], [`${r} К ПРОВЕРКЕ`, 'r3']] : [])] });
+  const subsN = n => n + ' ' + plural(n, 'подсфера', 'подсферы', 'подсфер');
   /* повесить подпись: ax — край по горизонтали в градусах, rt — это правый край */
   function pinAt(m, yawD, pitD, rt, d) { const D = d || MD, q = m.userData; m.scale.setScalar(D); m.position.set(D * tan(yawD) - (rt ? q.w / 2 * D2R * D : 0), D * tan(pitD), -D); q.x = rt ? yawD - q.w / 2 : yawD; q.y = pitD; }
   function paper(l, full) {
@@ -590,10 +597,9 @@ VR = (() => {
       if (Wn.p.length) add(geo(Wn), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
       const so = j < n ? t.subs[j] : null; let e = null; if (so) { e = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(t.w + 5, pt.hi - pt.lo, t.d + 5)), new T.LineBasicMaterial({ color: 0xffd98a, transparent: true, fog: false })); e.position.set(t.x, (pt.hi + pt.lo) / 2, t.z); e.rotation.y = -t.rot; e.renderOrder = 940; e.visible = false; e.frustumCulled = false; g.add(e); }
       MO.fl.push({ g, ms, e, so, j: Math.min(j, n - 1), roof: j === n, mid: (pt.lo + pt.hi) / 2, h: 0, op: 1 });
-      if (!so) return; const r = Math.max(0, ...so.laws.map(id => LAW[id].risk)), p = moPill([{ t: so.name, s: 36, min: 30, n: String(so.n) }], { dot: COL.r[r >= 2 ? r : 0], max: 520, pd: 22, pv: n > 6 ? 8 : 18 }); p.userData.so = so; MO.tags.push(p);
+      if (!so) return; const dot = so.risky ? cssv('--r3') : HU(t.dir), one = { t: so.name, s: 38, min: 30, it: 1 }, p = moPill([one], { dot, max: 540, pd: 22, pv: n > 6 ? 8 : 18 }), p2 = moPill([one, npa(so.n + ' НПА', so.risky)], { dot, max: 540, pd: 22, pv: 18 }); p2.renderOrder = 952; p.userData.so = so; p.userData.p2 = p2; MO.tags.push(p);
     });
-    const bad = t.risky ? { t: `к проверке ${t.risky}`, c: COL.r[3] } : t.warn ? { t: `с замечаниями ${t.warn}`, c: COL.r[2] } : { t: 'замечаний нет', c: COL.r[0] };
-    MO.head = moPill([{ t: t.m.short, s: 44 }, { t: `${zak(t.n)}, ${n} ${plural(n, 'тема', 'темы', 'тем')} · ${bad.t}`, s: 34, c: bad.c }], { max: 900, mid: 1, pd: 34, pv: 24 });
+    MO.head = moPill([...wrapT(t.m.name, 42, 600, 820, 2).map(x => ({ t: x, s: 42 })), npa(`${t.abbr} · ${t.n} НПА · ${subsN(n)}`, t.risky)], { dot: HU(t.dir), max: 900, pd: 30, pv: 24 });
     realHide(t, true); moAim(f, now); moFrame(0);
   }
   /* какая тема раскрыта: −1 — весь дом */
@@ -613,10 +619,10 @@ VR = (() => {
       const el = moMesh(new T.CircleGeometry(w * .46, 28), moMat({ color: l.risk === 3 ? 0xc23a30 : 0x1d2732, opacity: 0, depthWrite: false }), 934, sh.slab); el.rotation.x = -Math.PI / 2; el.scale.y = .5; el.position.set(z * tan(yw), y + .006, -z + .08);
       d.userData = { law: id, e, el, k, yw, y: p + ah / 2, aw, ah, full: full && !tx.cutT }; sh.docs.push(d); sh.all.push(d, el);
     });
-    const r3 = so.laws.filter(id => LAW[id].risk === 3).length, r2 = so.laws.filter(id => LAW[id].risk === 2).length, put1 = m => { sh.g.add(m); sh.all.push(m); return m; };
-    pinAt(put1(moPill([{ t: so.name, s: 44, min: 36 }, { t: `${t.m.short} · ${zak(n)}${r3 ? ' · к проверке ' + r3 : r2 ? ' · с замечаниями ' + r2 : ''}`, s: 34, min: 30, c: r3 ? COL.r[3] : r2 ? COL.r[2] : COL.sub }], { max: 900, mid: 1, pd: 34, pv: 24 })), 0, L.mid + rows * L.sy / 2 + 4.6, false, MD);
+    const put1 = m => { sh.g.add(m); sh.all.push(m); return m; };
+    pinAt(put1(moPill([{ t: so.name, s: 46, min: 36, it: 1 }, npa(`${t.abbr} · ${n} НПА`, so.risky)], { dot: so.risky ? cssv('--r3') : HU(t.dir), max: 900, pd: 30, pv: 24 })), 0, L.mid + rows * L.sy / 2 + 4.6, false, MD);
     /* соседние темы: ниже и выше. В самых больших темах ещё «Списком» — названия на мелких листах не помещаются */
-    const py = L.base(rows - 1) - 5.4, pl = (tx, x, rt, id, go) => { const m = put1(moPill([{ t: tx, s: 34, min: 28 }], { max: 440, pd: 24, pv: 20 })); pinAt(m, x, py, rt, MD); if (!rt) { m.userData.x = x + m.userData.w / 2; m.position.x = MD * tan(m.userData.x); } m.userData.id = id; m.userData.go = go; sh.pills.push(m); }, c = !full; 
+    const py = L.base(rows - 1) - 5.4, pl = (tx, x, rt, id, go) => { const m = put1(moPill([{ t: tx, s: 35, min: 28, it: 1 }], { max: 440, pd: 24, pv: 20 })); pinAt(m, x, py, rt, MD); if (!rt) { m.userData.x = x + m.userData.w / 2; m.position.x = MD * tan(m.userData.x); } m.userData.id = id; m.userData.go = go; sh.pills.push(m); }, c = !full; 
     if (c) { const m = put1(moPill([{ t: 'Списком', s: 34 }], { max: 300, pd: 24, pv: 20 })); pinAt(m, 0, py, false, MD); m.userData.id = 'all'; m.userData.go = allHere; sh.pills.push(m); }
     if (f > 0) pl('▼ ' + t.subs[f - 1].name, c ? -7 : -.8, true, 'down', () => openFloor(t, f - 1)); if (f < t.subs.length - 1) pl(t.subs[f + 1].name + ' ▲', c ? 7 : .8, false, 'up', () => openFloor(t, f + 1));
     MO.docs = sh.docs;
@@ -636,9 +642,9 @@ VR = (() => {
       if (x.emissive) x.emissive.setRGB(.1 * q.h, .085 * q.h, .05 * q.h); } }
     /* подписи тем — слева, каждая у своего этажа */
     m.tv = clamp(m.tv + (!m.out && !FL && m.f < 0 && m.k < .3 && m.o > .55 ? dt * 3 : -dt * 5), 0, 1); const show1 = m.tv;
-    m.tags.forEach((p, j) => { const q = m.fl[j]; p.visible = show1 > .01; p.material.opacity = show1; pinAt(p, TX - m.op.ang - 1.2, Math.atan((q.mid + m.gap * j * o - m.vp.y) / m.vp.D) / D2R, true, MD); const u = p.userData; u.hv = ez(u.hv || 0, hov === u.so ? 1 : 0, 10); p.material.color.setScalar(1 + .35 * u.hv); });
-    m.head.visible = show1 > .01; m.head.material.opacity = show1; pinAt(m.head, 3, TOPP + 5.6, false, MD);
-    for (const s of [m.sheet, ...(m.old || [])]) if (s) { s.t += s.out ? -dt * 4 - (s.t > .35 ? 9 : 0) : m.out ? -dt * 6 : m.k > .35 && (!FL || FL.t > FL.dur * .62) ? dt : 0; if (s.out && s.t > .35) s.t = .35; s.t = Math.max(s.out ? -1 : 0, Math.min(s.t, 9)); const e0 = soft(clamp(s.t / .45, 0, 1)); s.g.visible = e0 > .005; s.slab.scale.set(lerp(.45, 1, e0), 1, 1); s.all.forEach(x => { const u = x.userData; if (u.law != null) { const e = s.out ? e0 : soft(clamp((s.t - .12 - u.k * .035) / .4, 0, 1)), hv = hd === x; u.hv = ez(u.hv || 0, hv ? 1 : 0, 10); x.visible = e > .01; x.material.opacity = e; x.scale.setScalar((.6 + .4 * e) * (1 + .1 * u.hv)); u.e.visible = e > .97 && (u.hv > .05 || (law === u.law && cur && cur.s === 'law')); u.e.material.opacity = Math.max(u.hv, law === u.law ? 1 : 0); u.el.material.opacity = e * (LAW[u.law].risk === 3 ? .5 : .3); } else if (Array.isArray(x.material)) x.material.forEach(y => { y.opacity = e0; y.depthWrite = e0 > .95; }); else if (u.w) { x.material.opacity = e0; if (u.go) { u.hv = ez(u.hv || 0, hp === x ? 1 : 0, 10); x.material.color.setScalar(1 + .35 * u.hv); } } }); }
+    m.tags.forEach((p, j) => { const q = m.fl[j]; p.visible = show1 > .01; p.material.opacity = show1; pinAt(p, TX - m.op.ang - 1.2, Math.atan((q.mid + m.gap * j * o - m.vp.y) / m.vp.D) / D2R, true, MD); const u = p.userData, b = u.p2; u.hv = ez(u.hv || 0, hov === u.so ? 1 : 0, 10); p.material.opacity = show1 * (1 - u.hv); p.visible = show1 * (1 - u.hv) > .01; b.visible = show1 * u.hv > .01; b.material.opacity = show1 * u.hv; pinAt(b, TX - m.op.ang - 1.2, u.y, true, MD * .998); });
+    m.head.visible = show1 > .01; m.head.material.opacity = show1; pinAt(m.head, 3, TOPP + 3.4 + m.head.userData.h / 2, false, MD);
+    for (const s of [m.sheet, ...(m.old || [])]) if (s) { s.t += s.out ? -dt * 4 - (s.t > .35 ? 9 : 0) : m.out ? -dt * 6 : m.k > .35 && (!FL || FL.t > FL.dur * .62) ? dt : 0; if (s.out && s.t > .35) s.t = .35; s.t = Math.max(s.out ? -1 : 0, Math.min(s.t, 9)); const e0 = soft(clamp(s.t / .45, 0, 1)); s.g.visible = e0 > .005; s.slab.scale.set(lerp(.45, 1, e0), 1, 1); s.all.forEach(x => { const u = x.userData; if (u.law != null) { const e = s.out ? e0 : soft(clamp((s.t - .12 - u.k * .035) / .4, 0, 1)), hv = hd === x; u.hv = ez(u.hv || 0, hv ? 1 : 0, 10); x.visible = e > .01; x.material.opacity = e; x.scale.setScalar((.6 + .4 * e) * (1 + .1 * u.hv)); u.e.visible = e > .97 && (u.hv > .05 || (law === u.law && cur && cur.s === 'law')); u.e.material.opacity = Math.max(u.hv, law === u.law ? 1 : 0); u.el.material.opacity = e * (LAW[u.law].risk === 3 ? .5 : .3); } else if (Array.isArray(x.material)) x.material.forEach(y => { y.opacity = e0; y.depthWrite = e0 > .95; }); else if (u.w) { x.material.opacity = e0; if (u.go) { u.hv = ez(u.hv || 0, hp === x ? 1 : 0, 10); x.scale.setScalar(MD * (1 + .06 * u.hv)); } } }); }
     if (m.old) m.old = m.old.filter(s => s.t > 0 || (killSheet(s), false));
     ui.lifting = !m.out && (m.a < .9 || m.o < .9 || mv || (floor ? m.k < .98 || m.sheet.t < .5 : m.k > .02)) ? 1 : 0;
   }
@@ -664,17 +670,15 @@ VR = (() => {
     }, 2);
   }
 
-  let pullBack = false;
   function setPlace(pl, now) {
     if (samePlace(place, pl)) return; const first = !place, f = pl.k === 'in' ? pl.f : -1; place = pl;
     const same = opened(pl) && MO && MO.t === pl.t && !MO.out;
     if (same && (!FL || FL.slide) && !fadeTo) { moAim(f); const pose = poseOf(pl); if (C.fly && !quick) return slideTo(pl, pose); FL = null; return fade(() => { stand(pose); arrive(place, H.yaw); }, 3.4); }
-    if (FL && !FL.slide && FL.pl.t && FL.pl.t === pl.t && opened(FL.pl) && opened(pl)) { if (MO) moAim(f); FL.pl = pl; FL.then = 1; return; }
-    FL = null; DV = null; ui.lifting = 0; const pose = poseOf(pl), q = quick;
-    if (!now && !first && C.fly && !q && !pullBack) { moClose(); return flyTo(pl, pose); }
-    const go = () => { DV = null; if (!(MO && opened(place) && MO.t === place.t)) moDrop(); stand(pose); arrive.now = q; arrive(place, H.yaw); }; if (now) return go();
-    /* назад — без долгого полёта: лёгкий шаг назад и мягкая смена вида, меньше секунды */
-    if (pullBack && C.fly && !MO) { const a = P.base + H.yaw; DV = { x: Math.sin(a) * 260, z: Math.cos(a) * 260, t: 0 }; } fade(go, pullBack ? 3.4 : 3);
+    if (FL && !FL.slide && FL.pl.t && FL.pl.t === pl.t && opened(FL.pl) && opened(pl)) { if (MO && MO.t === pl.t && !MO.out) moAim(f); FL.pl = pl; FL.then = 1; return; }
+    FL = null; ui.lifting = 0; const pose = poseOf(pl), q = quick;
+    if (!now && !first && C.fly && !q) { moClose(); return flyTo(pl, pose); }
+    const go = () => { if (!(MO && opened(place) && MO.t === place.t)) moDrop(); stand(pose); arrive.now = q; arrive(place, H.yaw); }; if (now) return go();
+    fade(go, 3);
   }
   /* соседи: слева и справа от дома — следующий дом района, а на краю — соседний район */
   const byAng = () => DIRS.slice().sort((a, b) => wrapA(a.ang) - wrapA(b.ang));
@@ -693,7 +697,7 @@ VR = (() => {
   function sides() {
     ui.side.forEach(kill); ui.side = []; if (!ui.main || ui.modal || FL || ui.lifting || !cur || cur.s !== 'dir') return;
     neighbours().forEach(n => { const nm = n.f != null ? place.t.subs[n.f].name : n.t ? n.t.m.short : n.d.name, go = () => goNb(n), zs = (z => { while (z > 28 && (meas.font = font(z, 600), nm.split(/\s+/).some(x => meas.measureText(x).width > 310 - PAD * 2))) z--; return z; })(35), p = panel({ w: 310, pad: 16, order: 1009, b: [{ k: 'line', t: nm, s: zs, w: 600, max: 3 }, { k: 'line', t: n.f != null ? (n.side < 0 ? '▼ ниже' : 'выше ▲') : n.side < 0 ? (n.t ? '‹ дом' : '‹ район') : (n.t ? 'дом ›' : 'район ›'), s: 35, c: COL.sub }] }, ui.main.yaw - n.side * 25.5 * D2R, -13 * D2R, ui.main.d); p.pitch = Math.atan(Math.tan(-18.5 * D2R) + p.h / 2 / p.d); put(p);
-      p.off = -n.side * 25.5 * D2R; p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.f != null ? 'Соседняя тема' : n.t ? 'Перелететь к этому дому' : 'Перелететь в этот район' } }]; ui.side.push(p); });
+      p.off = -n.side * 25.5 * D2R; p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.f != null ? 'Соседняя подсфера' : n.t ? 'Перелететь к этому дому' : 'Перелететь в этот район' } }]; ui.side.push(p); });
   }
 
   /* ═══ экраны ═══ */
@@ -712,7 +716,7 @@ VR = (() => {
     }
     cur = s; const v = SCREENS[s.s](s) || {};
     const pl = s.s === 'city' || v.city ? { k: 'city' } : v.dir ? { k: 'dir', d: v.dir } : v.hall ? { k: 'in', t: v.hall, f: v.f } : s.s === 'law' || s.s === 'more' ? { k: 'in', t: v.place, f: LAW[s.id]._sub.j } : v.place ? (s.s === 'guide' ? { k: 'house', t: v.place, plain: 1 } : s.s !== 'house' && place && place.t === v.place && opened(place) ? null : { k: 'house', t: v.place }) : null;
-    stopTell(); pullBack = how === 'back' && !quick && s.s !== 'law'; if (pl) setPlace(pl, pl.k === 'city' && !place); pullBack = false;
+    stopTell(); if (pl) setPlace(pl, pl.k === 'city' && !place);
     if (ui.main) { ui.main.dead = true; ui.dying.push(ui.main); ui.main = null; } ui.side.forEach(p => { p.dead = true; ui.dying.push(p); }); ui.side = [];
     ui.modal = false;
     if (v.b) {
@@ -786,7 +790,7 @@ VR = (() => {
     number: ['Цифра над домом', 'Красная — сколько законов пора проверить. Жёлтая — сколько с замечаниями. Галочка — замечаний нет.'],
     ring: ['Кружок', 'Пока вы держите взгляд, кружок заполняется. Заполнился — открылось. Отвели взгляд — отменилось.'],
     height: ['Высота дома', 'Чем больше законов у ведомства, тем выше дом.', 'Самые большие', () => run({ act: 'rank', obj: 'min', by: 'n', ord: 'max' })],
-    floor: ['Этажи', 'Этаж — это тема внутри ведомства. Например, у МВД свои этажи у полиции и у миграции. Посмотрите на тему, и её законы лягут листами.'],
+    floor: ['Этажи', 'Каждый этаж — подсфера ведомства. Например, у МВД свои этажи у полиции и у миграции. Посмотрите на этаж, и его законы встанут листами.'],
     road: ['Цветные дороги', 'Дорога — это сфера: экономика, социальная сфера, инфраструктура, безопасность, государство и право.'],
     house: ['Дом — это ведомство', 'Чем выше дом, тем больше у ведомства законов. Посмотрите на дом, и он откроется.'],
     dir: ['Район — это сфера', 'Город разделён на пять сфер. В каждом районе стоят дома ведомств этой сферы.'],
@@ -917,7 +921,7 @@ VR = (() => {
       const n = k => LAW.filter(l => l._sub && FLT[k].f(l) && inDir(l, fltDir)).length, F = k => B('f' + k, `${FLT[k].n} · ${n(k)}`, () => filterList(k), { off: !n(k), tip: { 3: 'Заменены, утратили силу или записаны дважды', 2: 'Похожи на другие или статус неясен', overlap: 'Два закона об одном и том же', dup: 'Почти одинаковые законы', 0: 'По названию всё в порядке' }[k] });
       const D = d => B('d' + d.id, d.name, () => { fltDir = fltDir === d.id ? null : d.id; show(cur, 'same'); }, { on: fltDir === d.id, two: 1, rep: 1 });
       return { b: [{ k: 'title', t: 'Фильтры', s: 50 }, { k: 'line', t: INTRO.filters, s: 38, c: COL.sub }, { k: 'gap', h: 4 }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(0, 3).map(D) }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(3).map(D) }, { k: 'line', t: 'Теперь состояние', s: 38, c: COL.sub }, { k: 'gap', h: 4 },
-        { k: 'btns', s: 38, h: 92, l: [F('3'), F('2')] }, { k: 'btns', s: 38, h: 92, l: [F('overlap'), F('dup')] }, { k: 'btns', s: 38, h: 92, l: [F('0'), B('bytheme', 'По теме', () => show({ s: 'mins', p: 0 }), { tip: 'Выбрать ведомство, потом его тему' }), bk()] }], say: 'Какие законы показать' };
+        { k: 'btns', s: 38, h: 92, l: [F('3'), F('2')] }, { k: 'btns', s: 38, h: 92, l: [F('overlap'), F('dup')] }, { k: 'btns', s: 38, h: 92, l: [F('0'), B('bytheme', 'По подсфере', () => show({ s: 'mins', p: 0 }), { tip: 'Выбрать ведомство, потом его подсферу' }), bk()] }], say: 'Какие законы показать' };
     },
     eyes: () => {
       const ET = { Картинки: 'Сводит две картинки в одну, если двоится', Объём: 'Насколько город кажется объёмным', Карточки: 'Ближе — крупнее текст, дальше — спокойнее глазам', Взгляд: 'Сколько держать взгляд, чтобы открылось' };
@@ -1115,7 +1119,7 @@ VR = (() => {
   }
   function turnBy(deg) { if (FL) return; fade(() => { P.base += deg * D2R; }, 5); }
   function stepTo(d) {
-    if (FL) return; if (d < 0 && (opened(place) || ui.modal)) return back(); if (opened(place)) return note('Посмотрите на тему слева от дома'); if (ui.modal) back(); const t = place && place.k === 'house' ? place.t : null, y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y), L = t ? Math.hypot(P.x - t.x, P.z - t.z) : 0, k = t ? (d > 0 ? Math.min(L * .3, L - t.w * .5 - 90) : L * .35) : 340;
+    if (FL) return; if (d < 0 && (opened(place) || ui.modal)) return back(); if (opened(place)) return note('Посмотрите на подсферу слева от дома'); if (ui.modal) back(); const t = place && place.k === 'house' ? place.t : null, y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y), L = t ? Math.hypot(P.x - t.x, P.z - t.z) : 0, k = t ? (d > 0 ? Math.min(L * .3, L - t.w * .5 - 90) : L * .35) : 340;
     if (k < 20) return note('Ближе нельзя'); fade(() => { const n = WK.collide(P.x + fx * k * d, P.z + fz * k * d); P.x = n[0]; P.z = n[1]; }, 3); caption(d > 0 ? 'Подходим ближе' : 'Отходим дальше', 2);
   }
   function run(i, txt) {
@@ -1149,7 +1153,7 @@ VR = (() => {
     if (a === 'more') return law != null ? (cur.s === 'more' ? press('pn') : show({ s: 'more', id: law, at: 'fix', fix: 1, p: 0 })) : note('Сначала откройте закон');
     if (a === 'read' || a === 'repeat' || a === 'tell') return V.tell ? null : tell();
     if (a === 'theme') return setDay(i.v === 'flip' ? DARK : i.v === 'day');
-    if (a === 'floors' || a === 'enter') { const t = i.m ? TMAP[i.m] : place.t || (G.now && G.now.t); if (!t) return note('Посмотрите на дом или назовите его'); return cur.s === 'house' && cur.t === t ? note('Темы слева от дома') : openHouse(t); }
+    if (a === 'floors' || a === 'enter') { const t = i.m ? TMAP[i.m] : place.t || (G.now && G.now.t); if (!t) return note('Посмотрите на дом или назовите его'); return cur.s === 'house' && cur.t === t ? note('Подсферы слева от дома') : openHouse(t); }
     if (a === 'lift') { const t = i.m ? TMAP[i.m] : place.t; if (!t) return note('Сначала подлетите к дому'); const n = t.subs.length, f = i.n != null ? (i.n < 0 ? n - 1 : i.n - 1) : place.k === 'in' ? place.f + i.d : 0; if (f < 0) return note('Это первый этаж'); if (f >= n) return note(i.n != null ? `Здесь этажей: ${n}` : 'Это последний этаж'); return openFloor(t, f); }
     if (a === 'out') return back();
     if (a === 'sub') { const x = SUBS().find(z => z.id === i.id); return openFloor(TMAP[x.m], x.j); }
@@ -1181,8 +1185,8 @@ VR = (() => {
     const s = cur.s, dot = x => String(x).replace(/\s*·\s*/g, ', ').replace(/[.\s]*$/, '.');
     if (s === 'city') { const ids = ALLIDS(); return ['Это город законов Казахстана.', 'Каждый дом — ведомство, каждое окно — закон.', `Всего здесь ${zak(ids.length)}.`, `Красные окна — законы, которые пора проверить. Их ${num(ids, '3')}.`, 'Цифра над домом показывает, сколько таких внутри.']; }
     if (s === 'dir') { const d = cur.d, ids = d.towers.flatMap(lawsOf), top = d.towers.slice().sort((a, b) => b.risky - a.risky)[0], n = num(ids, '3'); return [`Район «${d.name}».`, `Здесь ${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')} и ${zak(ids.length)}.`, n ? `Проверить пора ${n}.` : 'Срочно проверять нечего.', top.risky ? `Больше всего таких здесь: ${top.m.short}, ${top.risky}.` : null]; }
-    if (s === 'house') { const t = cur.t, ids = lawsOf(t), a = num(ids, '3'), b = num(ids, '2'), rs = reasons(ids); return [dot(t.m.name), `Здесь ${zak(ids.length)}.`, a ? `Проверить пора ${a}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', rs.length ? `Чаще всего они ${WHYN[rs[0].f]}. Таких ${rs[0].n}.` : null, `Темы: ${t.subs.slice(0, 4).map(x => x.name.toLowerCase()).join('; ')}.`]; }
-    if (s === 'in') { const so = cur.t.subs[cur.f], a = so.laws.filter(id => LAW[id].risk === 3), b = so.laws.filter(id => LAW[id].risk === 2).length; return [`Тема «${so.name}».`, `Здесь ${zak(so.n)}.`, a.length ? `Проверить пора ${a.length}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', a.length ? dot('Например: ' + cut(LAW[a[0]].t, 11)) : null]; }
+    if (s === 'house') { const t = cur.t, ids = lawsOf(t), a = num(ids, '3'), b = num(ids, '2'), rs = reasons(ids); return [dot(t.m.name), `Здесь ${zak(ids.length)}.`, a ? `Проверить пора ${a}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', rs.length ? `Чаще всего они ${WHYN[rs[0].f]}. Таких ${rs[0].n}.` : null, `Подсферы: ${t.subs.slice(0, 4).map(x => x.name.toLowerCase()).join('; ')}.`]; }
+    if (s === 'in') { const so = cur.t.subs[cur.f], a = so.laws.filter(id => LAW[id].risk === 3), b = so.laws.filter(id => LAW[id].risk === 2).length; return [`Подсфера «${so.name}».`, `Здесь ${zak(so.n)}.`, a.length ? `Проверить пора ${a.length}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', a.length ? dot('Например: ' + cut(LAW[a[0]].t, 11)) : null]; }
     if (s === 'law') { const l = LAW[cur.id], is = (l.issues || [])[0]; return [dot(cut(l.t, 18)), dot(l._sub.tower.m.name), is ? dot(is.title) : 'Замечаний нет.', is ? PLAIN[is.kind] || is.text : 'По названию закон ни с чем не пересекается.', is ? 'Это предварительный вывод.' : null]; }
     if (s === 'list') { const L = cur.l; return [dot(L.title), `Здесь ${zak(L.ids.length)}.`, 'Первые из них:', ...L.ids.slice(cur.p * PER, cur.p * PER + 3).map(id => dot(cut(LAW[id].t, 11)))]; }
     if (INTRO[s]) return [TITLES[s] + '.', INTRO[s]];
@@ -1275,7 +1279,7 @@ VR = (() => {
     for (const s of ui.tags) { s.visible = far && s.userData.d !== inDir2; if (far) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = d * Math.tan(D2R) / 25; s.scale.set(s.userData.w * u, s.userData.h * u, 1); } }
   }
   function uiFrame(dt) {
-    if (FL) flyStep(dt); if (DV) { DV.t += dt; const k = Math.min(1, DV.t / .6) * dt / .75; P.x += DV.x * k; P.z += DV.z * k; } moFrame(dt);
+    if (FL) flyStep(dt); moFrame(dt);
     H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
     /* представиться или рассказать — когда уже прилетели */
     if (!FL && !ui.lifting && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
