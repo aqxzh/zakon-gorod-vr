@@ -1,29 +1,38 @@
 'use strict';
 /* ═══════════ РЕЖИМ ОЧКОВ ═══════════
    Город в картонных очках: телефон набок, по картинке на каждый глаз.
-   Город не строится заново — берётся сцена прогулки (WK.parts), поэтому данные, дома и окна те же.
+   Город не строится заново: это тот же город сайта (window.city). Очки ведут его по тем же уровням,
+   что и сайт: город → квартал → здание → этаж-галерея → карточка закона, теми же перелётами.
 
    Порядок в файле: настройки → вход и выход → голова (датчики) → картинка на два глаза →
-   панели → экраны → взгляд → голос → джойстик → кадр. */
-VR = (() => {
+   панели → место в городе → экраны → взгляд → голос → джойстик → кадр. */
+var VR = (() => {
+  const $ = id => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  const plural = (n, a, b, c) => { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? a : d > 1 && d < 5 && (h < 12 || h > 14) ? b : c; };
+  const zak = n => `${n} ${plural(n, 'закон', 'закона', 'законов')}`;
+
   /* ——— настройки: хранятся на телефоне ——— */
   const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 3, lens: true, voice: true, sound: true, quiet: false, seen: false, taught: false, taught2: false, fly: true };
   let C = { ...DEF };
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
-  if (!C.v7) { C.v7 = 1; C.dwell = 3; C.voice = C.sound = true; C.quiet = false; }      /* с седьмой версии: взгляд 3 секунды, микрофон включён */
+  if (!C.v7) { C.v7 = 1; C.dwell = 3; C.voice = C.sound = true; C.quiet = false; }      /* взгляд 3 секунды, микрофон включён */
+  if (!C.v11) { C.v11 = 1; C.taught2 = false; }                                          /* новый сайт — обучение один раз заново */
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
   const DEPTH = [0, .5, 1], DEPTHN = ['нет', 'слабый', 'средний'], NEARD = [2.8, 2.2, 1.75], NEARN = ['дальше', 'обычно', 'ближе'], DWELLS = [2, 2.5, 3, 3.5];
 
   const UA = navigator.userAgent, ANDROID = /Android/i.test(UA), IOS = /iPhone|iPad|iPod/i.test(UA) || (/Mac/i.test(UA) && navigator.maxTouchPoints > 1);
   const TOUCH = matchMedia('(pointer: coarse)').matches || ANDROID || IOS;
   const N = () => window.ZGNative || null;                 /* мост приложения: речь, озвучка, экран */
-  const D2R = Math.PI / 180, walk = $('walk'), cv3 = $('cv3');
+  const D2R = Math.PI / 180, stage = $('stage');
 
-  let on = false, T = null, rdr = null, R = null, scn = null, prev = null, t0 = 0, clock = 0, keep = null;
+  let on = false, T = null, R3 = null, CT = null, t0 = 0, clock = 0, NOW = 0, T0 = performance.now();
   const api = { on: false };
 
   /* ═══ вход и выход ═══ */
   function ask() {
+    if (!window.cityReady) return;
     const no = $('vrs-n'), hasV = canHear();
     $('vrs-v').checked = C.voice && hasV; $('vrs-v').disabled = !hasV;
     if (!hasV) $('vrs-vn').textContent = IOS ? 'В этом браузере голоса нет: откройте сайт в Safari или поставьте приложение.' : 'В этом браузере голоса нет: откройте сайт в Chrome или поставьте приложение.';
@@ -31,16 +40,17 @@ VR = (() => {
     if (!TOUCH) { no.hidden = false; no.textContent = 'Вы на компьютере — это режим для проверки: голова — мышь с зажатой кнопкой, выбор — взгляд или щелчок, выход — Esc.'; }
     else if (!window.isSecureContext) { no.hidden = false; no.textContent = 'Сайт открыт без https — телефон не даст ему датчик поворота и микрофон. Откройте его по адресу https://'; }
     if (C.seen && no.hidden) return enter();
-    $('vrs').classList.add('on');
+    $('vrs').hidden = false; $('vrs-go').focus();
   }
-  $('vrs-x').onclick = () => $('vrs').classList.remove('on');
-  $('vrs').onclick = e => { if (e.target === $('vrs')) $('vrs').classList.remove('on'); };
-  $('vrs-go').onclick = () => { if (!$('vrs-v').disabled) C.voice = C.sound = $('vrs-v').checked; C.seen = true; save(); $('vrs').classList.remove('on'); enter(); };
+  const sheetOff = () => { $('vrs').hidden = true; };
+  $('vrs-x').onclick = $('vrs-c').onclick = sheetOff;
+  $('vrs').addEventListener('pointerdown', e => { if (e.target === $('vrs')) sheetOff(); });
+  $('vrs-go').onclick = () => { if (!$('vrs-v').disabled) C.voice = C.sound = $('vrs-v').checked; C.seen = true; save(); sheetOff(); enter(); };
   $('vr-x').onclick = e => { e.stopPropagation(); exit(); };
 
   function full() {
     if (N()) return;                                        /* в приложении полосы прячет сам телефон */
-    /* на весь экран — страницу, а не сам город: полноэкранному элементу браузер запрещает поворот */
+    /* на весь экран — страницу, а не холст: полноэкранному элементу браузер запрещает поворот */
     const el = document.documentElement; try {
       const f = el.requestFullscreen || el.webkitRequestFullscreen; if (!f || document.fullscreenElement) return;
       const p = f.call(el, { navigationUI: 'hide' });
@@ -58,43 +68,44 @@ VR = (() => {
   }
 
   function enter() {
-    if (on) return false;
+    if (on || !window.cityReady) return false;
     /* всё, что требует касания (полный экран, датчики, микрофон, звук), просим сразу, пока оно «свежее» */
     if (TOUCH) full();
     motionAsk(); voiceUnlock();
-    closeDos(); ['about', 'help', 'zones', 'vrs'].forEach(id => $(id).classList.remove('on'));
-    if (WK.tour.on) WK.tourStop();
-    prev = { view: st.view, home: HOME, cur: st.cur };
-    if (st.view !== 'walk') { setView('walk'); if (st.view !== 'walk') { if (document.fullscreenElement) document.exitFullscreen(); return false; } }
-    WK.leaveIn();
-    R = WK.parts(); T = R.T; rdr = R.rdr; scn = R.scn;
-    on = api.on = true; document.body.classList.add('vr'); t0 = performance.now(); clock = 0;
+    CT = window.city; T = CT.THREE; R3 = CT.R3; data();
+    try { CT.closeCard(); CT.closeReg(); } catch (e) {}
+    ['hits', 'tip', 'spot'].forEach(id => { const e = $(id); if (e) e.hidden = true; });
+    $('c').dispatchEvent(new PointerEvent('pointerleave'));      /* сайт забывает, где была мышь */
+    on = api.on = true; CT.pause = true; document.body.classList.add('vr'); t0 = performance.now(); clock = 0;
     lockSide(); awake(true);
-    soften(true); buildUI(); resize(); calib.reset();
-    place = null; hist = []; list = null; law = null; fltDir = null; worldFade = 1; fadeTo = 0;
+    buildUI(); soften(true); resize(); calib.reset();
+    place = null; hist = []; list = null; law = null; fltDir = null; worldFade = 1; fadeTo = 0; FL = null; P.turn = 0; P.zoom = 1;
     V.intro = {}; V.tell = null; V.hello = null; V.wantTell = 0; V.want = C.voice && canHear();
     setPlace({ k: 'city' }, true);
     if (C.taught2) show({ s: 'city' }); else show({ s: 'tour', i: 0 });
     const nt = $('vr-note');
     if (!TOUCH) { nt.textContent = 'Мышь с зажатой кнопкой — повернуть голову · щелчок — выбрать · Esc — выйти'; nt.hidden = false; setTimeout(() => { nt.hidden = true; }, 7000); }
-    voiceStart();
+    voiceStart(); last = performance.now(); requestAnimationFrame(loop);
     return true;
   }
   function exit() {
     if (!on) return;
-    const last = law != null ? law : prev.cur;
+    const lastLaw = law;
     on = api.on = false; voiceStop(); awake(false);
     if (N()) N().landscape(false);
     try { if (document.fullscreenElement) document.exitFullscreen(); if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
     usedFS = false;
-    moDrop(); soften(false); dropUI();
-    document.body.classList.remove('vr'); walk.style.cssText = ''; $('vr-note').hidden = true;
-    rdr.setRenderTarget(null); rdr.autoClear = true; rdr.setScissorTest(false);
-    /* возвращаем человека туда, откуда он вошёл; закон, который он открыл последним, остаётся выбранным */
-    st.cur = prev.home ? null : last;
-    if (prev.home) { setView('map'); goCity(); HOME = true; $('home').classList.remove('off'); document.body.classList.add('home-on'); fit(); fitCity(); st.cur = last; }
-    else { WK.size(); fit(); WK.mark(last); if (prev.view !== 'walk') setView(prev.view); }
-    WK.size(); curChip();
+    soften(false); dropUI();
+    document.body.classList.remove('vr'); stage.style.cssText = ''; $('vr-note').hidden = true;
+    R3.setRenderTarget(null); R3.autoClear = true; R3.setScissorTest(false);
+    CT.setHover(null); CT.setHi(null); CT.G.hot = null;
+    CT.pause = false;
+    /* сайт остаётся там, где человек был в очках; открытый закон — на своём этаже */
+    const S = CT.S0;
+    if (lastLaw != null) { const l = LAW[lastLaw]; CT.goFloor(l.m, l._sub.j, lastLaw); }
+    else if (S.level === 'building' && S.b) CT.buildLabels(S.b);
+    dispatchEvent(new Event('resize'));                    /* сайт заново подстраивает холст и камеру */
+    if (CT.G.on) setTimeout(() => { try { CT.snapCity(); } catch (e) {} }, 60);
   }
   document.addEventListener('fullscreenchange', () => {
     if (!on || document.fullscreenElement || !usedFS) return;
@@ -103,30 +114,23 @@ VR = (() => {
     if (performance.now() - t0 > 15000) exit();
   });
   document.addEventListener('visibilitychange', () => { if (!on) return; if (document.hidden) voicePause(); else { awake(true); voiceResume(); } });
-  addEventListener('resize', () => { if (on) resize(); });
+  /* этот файл грузится раньше сайта, поэтому его обработчики идут первыми: в очках размер холста ведём мы */
+  addEventListener('resize', e => { if (on) { e.stopImmediatePropagation(); resize(); } });
   addEventListener('orientationchange', () => { if (on) setTimeout(resize, 250); });
 
-  /* ——— щадящая картинка: убираем зерно, ореолы, звёзды и резкие блики; при выходе возвращаем ——— */
+  /* ——— щадящая картинка: меньше людей и машин, ровный фон в галерее; при выходе всё возвращаем ——— */
+  let keep = null;
   function soften(v) {
+    const G = CT.G;
     if (v) {
-      keep = { mats: [], fog: scn.fog.density, exp: rdr.toneMappingExposure, cast: R.sunL && R.sunL.castShadow, glow: R.win.g.visible, stars: R.stars && R.stars.visible, mark: WK.state.markId, pr: rdr.getPixelRatio() };
-      const seen = new Set();
-      R.city.traverse(o => {
-        const m = o.material; if (!m || Array.isArray(m) || seen.has(m)) return; seen.add(m);
-        const was = { m, map: m.map, shininess: m.shininess, env: m.envMapIntensity, op: m.opacity }; keep.mats.push(was);
-        if (m.map && (m.map === R.texStone || m.map === R.texGround)) { m.map = null; m.needsUpdate = true; }
-        if (m.shininess > 20) m.shininess = 14;
-        if (m.envMapIntensity) m.envMapIntensity *= .5;
-        if (m.blending === T.AdditiveBlending) m.opacity *= .45;
-      });
-      WK.mark(null); R.win.g.visible = false; const sky = scn.children.find(o => o.material && o.material.uniforms && o.material.uniforms.sunC); if (sky) { keep.sky = sky.material.uniforms.sunC.value; keep.sun = keep.sky.clone(); keep.sky.multiplyScalar(.3); } if (R.stars) R.stars.visible = false; if (R.sunL) R.sunL.castShadow = false; rdr.toneMappingExposure = DARK ? .95 : .66;   /* днём город белый: в линзах это слепит, поэтому приглушаем */
+      keep = { bg: G.bg.visible, gbg: G.scene.background, np: CT.LIFE.nPeople, nc: CT.LIFE.nCars };
+      G.bg.visible = false; G.scene.background = new T.Color(); galBg();
+      CT.LIFE.nPeople = Math.min(keep.np, 60); CT.LIFE.nCars = Math.min(keep.nc, 18);
     } else if (keep) {
-      keep.mats.forEach(k => { const m = k.m; if (m.map !== k.map) { m.map = k.map; m.needsUpdate = true; } if (k.shininess != null) m.shininess = k.shininess; if (k.env != null) m.envMapIntensity = k.env; m.opacity = k.op; });
-      if (keep.sky) keep.sky.copy(keep.sun);
-      scn.fog.density = keep.fog; rdr.toneMappingExposure = keep.exp; if (R.sunL) R.sunL.castShadow = keep.cast; R.win.g.visible = keep.glow; if (R.stars) R.stars.visible = keep.stars;
-      rdr.setPixelRatio(keep.pr); keep = null;
+      G.bg.visible = keep.bg; G.scene.background = keep.gbg; CT.LIFE.nPeople = keep.np; CT.LIFE.nCars = keep.nc; keep = null;
     }
   }
+  const galBg = () => { if (CT.G.scene.background && CT.G.scene.background.isColor) CT.G.scene.background.set(CT.dark ? '#262b34' : '#cfd3da'); };
 
   /* ═══ голова ═══
      Датчик телефона → поворот головы. Мелкая дрожь гасится сильно, быстрый поворот — почти никак,
@@ -170,7 +174,7 @@ VR = (() => {
   }
   function recenter() {
     if (H.raw) { H.yaw0 = null; } else { H.my = 0; H.mp = 0; }
-    ui.menuYaw = 0; ui.yaw = 0; if (ui.main) ui.main.yaw = 0; cap.yaw = 0;
+    ui.menuYaw = 0; ui.yaw = 0; if (ui.main) { ui.main.yaw = 0; put(ui.main); } cap.yaw = 0;
   }
 
   /* ═══ картинка на два глаза ═══
@@ -184,25 +188,24 @@ VR = (() => {
     if (!on) return;
     const iw = innerWidth, ih = innerHeight, side = cssTurn === 90 || cssTurn === 270;
     const w = side ? ih : iw, h = side ? iw : ih;
-    walk.style.width = w + 'px'; walk.style.height = h + 'px';
-    walk.style.transform = cssTurn === 90 ? `translate(${iw}px,0) rotate(90deg)` : cssTurn === 270 ? `translate(0,${ih}px) rotate(270deg)` : cssTurn === 180 ? `translate(${iw}px,${ih}px) rotate(180deg)` : 'none';
+    stage.style.width = w + 'px'; stage.style.height = h + 'px';
+    stage.style.transform = cssTurn === 90 ? `translate(${iw}px,0) rotate(90deg)` : cssTurn === 270 ? `translate(0,${ih}px) rotate(270deg)` : cssTurn === 180 ? `translate(${iw}px,${ih}px) rotate(180deg)` : 'none';
     E.w = w; E.h = h;
-    rdr.setPixelRatio(Math.min(devicePixelRatio || 1, 2.5)); rdr.setSize(w, h, false);
+    R3.setPixelRatio(Math.min(devicePixelRatio || 1, 2.5)); R3.setSize(w, h, false);
     optics();
   }
   function optics() {
     const w = E.w, h = E.h, mm = Math.min(.162, 142 / w), W2 = w * mm / 2, Hm = h * mm, f = LENS.scr, sep = Math.min((LENS.sep + C.gap) / 2, W2 - 8), MAX = 1.15;
     const ext = d => Math.min(MAX, d / f * bend((d / f) * (d / f)));
     const inn = ext(sep), out = ext(W2 - sep), ver = ext(Hm / 2);
-    const pr = rdr.getPixelRatio(), ppt = f / mm * pr * E.rs;
-    if (!E.scene) { E.scene = new T.Scene(); E.ortho = new T.Camera(); E.cam = new T.PerspectiveCamera(); }
+    const pr = R3.getPixelRatio(), ppt = f / mm * pr * E.rs;
+    if (!E.scene) { E.scene = new T.Scene(); E.ortho = new T.Camera(); E.cam = new T.PerspectiveCamera(); E.ui = new T.PerspectiveCamera(); }
     for (let e = 0; e < 2; e++) {
       const b = { l: e ? -inn : -out, r: e ? out : inn, b: -ver, t: ver }; E.b[e] = b;
-      const rw = Math.round((b.r - b.l) * ppt), rh = Math.round((b.t - b.b) * ppt), old = E.rt[e];
+      const rw = Math.max(64, Math.round((b.r - b.l) * ppt)), rh = Math.max(64, Math.round((b.t - b.b) * ppt)), old = E.rt[e];
       if (!old || old.width !== rw || old.height !== rh) {
         if (old) old.dispose();
-        const o = { minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat, depthBuffer: true, stencilBuffer: false };
-        E.rt[e] = rdr.capabilities.isWebGL2 ? new T.WebGLMultisampleRenderTarget(rw, rh, o) : new T.WebGLRenderTarget(rw, rh, o);
+        E.rt[e] = new T.WebGLRenderTarget(rw, rh, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: true, stencilBuffer: false, samples: 4 });
       }
       /* сетка глаза: где точка экрана — там и откуда её взять в буфере */
       const n = 32, pos = [], uv = [], ix = [], cx = e ? W2 + sep : W2 - sep;
@@ -214,41 +217,65 @@ VR = (() => {
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
       if (E.mesh[e]) { E.mesh[e].geometry.dispose(); E.mesh[e].geometry = g; E.mesh[e].material.uniforms.t.value = E.rt[e].texture; }
       else {
-        const m = new T.ShaderMaterial({ uniforms: { t: { value: E.rt[e].texture } }, depthTest: false, depthWrite: false, toneMapped: false, side: T.DoubleSide,
+        const m = new T.ShaderMaterial({ uniforms: { t: { value: E.rt[e].texture }, k: { value: 1 } }, depthTest: false, depthWrite: false, toneMapped: false, side: T.DoubleSide,
           vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-          /* край картинки мягко уходит в чёрное — без резкой рамки на границе поля зрения */
-          fragmentShader: 'uniform sampler2D t; varying vec2 v; void main(){ vec2 d = min(v, 1.0 - v); float k = smoothstep(0.0, 0.035, min(d.x, d.y)); gl_FragColor = vec4(texture2D(t, clamp(v, 0.0, 1.0)).rgb * k, 1.0); }' });
+          /* край картинки мягко уходит в чёрное — без резкой рамки; днём светлый город чуть приглушён, чтобы не слепил */
+          fragmentShader: 'uniform sampler2D t; uniform float k; varying vec2 v; void main(){ vec2 d = min(v, 1.0 - v); float e = smoothstep(0.0, 0.035, min(d.x, d.y)); gl_FragColor = vec4(texture2D(t, clamp(v, 0.0, 1.0)).rgb * e * k, 1.0);\n#include <colorspace_fragment>\n}' });
         E.mesh[e] = new T.Mesh(g, m); E.mesh[e].frustumCulled = false; E.scene.add(E.mesh[e]);
       }
     }
   }
 
-  const P = { x: 0, y: 420, z: 0, base: 0, vx: 0, vz: 0, vy: 0 };      /* где стоит человек; base — куда повёрнут «стул» */
+  /* где стоит человек: берётся из камеры сайта (view), только ближе и ниже, чтобы голову держать прямо.
+     base — куда повёрнут «стул» (как камера сайта), turn — поворот джойстиком, zoom — «ближе/дальше» */
+  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, kd: .52, ke: .55, elm: 24 };
   let place = null, worldFade = 0, fadeTo = 0, fadeCb = null, fadeV = 3;
-  /* расстояние между глазами в единицах города: на улице — как у человека, с высоты — больше, иначе город плоский */
-  const eyeSep = () => .34 * Math.pow(Math.max(1, P.y / 9), .65);
-
-  function render() {
-    const q = tmpQ.setFromAxisAngle(YA, P.base).multiply(H.q), s = eyeSep(), k = s / .064, rx = tmpV.set(1, 0, 0).applyQuaternion(q).clone();
-    ui.g.position.set(P.x, P.y, P.z); ui.g.scale.setScalar(k); ui.g.quaternion.setFromAxisAngle(YA, P.base);
-    ui.h.position.set(P.x, P.y, P.z); ui.h.quaternion.copy(q); ui.h.scale.setScalar(k);
-    const c = E.cam, near = Math.min(1.2, k * .4), far = 9000; c.quaternion.copy(q); rdr.autoClear = true;
-    for (let e = 0; e < 2; e++) {
-      const b = E.b[e], o = (e ? .5 : -.5) * s * DEPTH[C.depth];
-      c.position.set(P.x + rx.x * o, P.y + rx.y * o, P.z + rx.z * o);
-      c.projectionMatrix.makePerspective(b.l * near, b.r * near, b.t * near, b.b * near, near, far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-      rdr.setRenderTarget(E.rt[e]); rdr.render(scn, c);
-    }
-    rdr.setRenderTarget(null); rdr.render(E.scene, E.ortho);
+  let fN = 0;
+  function pose() {
+    const G = CT.G;
+    if (G.on) { P.gal = true; P.x = P.y = 0; P.z = -(G.R || 6) * (G.sheets.some(s => s.y < 0) ? .12 : .3); P.base = P.turn; P.sep = .064; return; }      /* в галерее стоим ближе к листам: так их легче читать */
+    P.gal = false; const v = CT.view;
+    /* приподнятый вид сайта становится пологим: центр того, что видно, — чуть ниже линии взгляда */
+    const el = clamp(v.pitch * P.ke, 9 * D2R, P.elm * D2R), d = v.dist * P.kd * P.zoom, cp = Math.cos(el);
+    P.x = v.tx + d * Math.sin(v.yaw) * cp; P.y = v.ty + d * Math.sin(el); P.z = v.tz + d * Math.cos(v.yaw) * cp;
+    P.base = v.yaw + P.turn; P.d = d; P.el = el;
+    P.sep = clamp(d * .012, .12, 6);                       /* объём: с высоты глаза «шире», иначе город плоский */
   }
+  const eyeSep = () => P.sep;
 
+  /* рисуем: город (или галерею этажа) на каждый глаз, сверху — карточки и меню */
+  function render() {
+    const q = tmpQ.setFromAxisAngle(YA, P.base).multiply(H.q), s = eyeSep(), rx = tmpV.set(1, 0, 0).applyQuaternion(q).clone();
+    const world = P.gal ? CT.G.scene : CT.scene, c = E.cam, near = P.gal ? .05 : clamp(P.d * .02, .4, 6), far = P.gal ? 200 : 6000;
+    const u = E.ui, un = .05;
+    c.quaternion.copy(q); u.quaternion.copy(H.q); u.position.set(0, 0, 0);
+    if (++fN % 6 === 0 && !P.gal) R3.shadowMap.needsUpdate = true;
+    R3.autoClear = false;
+    for (let e = 0; e < 2; e++) {
+      const b = E.b[e], o = (e ? .5 : -.5) * s * DEPTH[C.depth], ou = (e ? .5 : -.5) * .064 * DEPTH[C.depth];
+      c.position.set(P.x + rx.x * o, P.y + rx.y * o, P.z + rx.z * o);
+      c.projectionMatrix.makePerspective(b.l * near, b.r * near, b.t * near, b.b * near, near, far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); c.updateMatrixWorld();
+      R3.setRenderTarget(E.rt[e]); R3.clear(); R3.render(world, c);
+      const rxu = tmpV.set(1, 0, 0).applyQuaternion(H.q); u.position.set(rxu.x * ou, rxu.y * ou, rxu.z * ou);
+      u.projectionMatrix.makePerspective(b.l * un, b.r * un, b.t * un, b.b * un, un, 100); u.projectionMatrixInverse.copy(u.projectionMatrix).invert(); u.updateMatrixWorld();
+      R3.clearDepth(); R3.render(OV, u);
+    }
+    E.mesh.forEach(m => { m.material.uniforms.k.value = CT.dark ? 1 : .84; });
+    R3.setRenderTarget(null); R3.autoClear = true; R3.render(E.scene, E.ortho);
+  }
+  /* камера сайта смотрит туда же, куда голова: так выбор зданий, этажей и листов работает тем же кодом, что и мышью */
+  function aimSite() {
+    const q = tmpQ.setFromAxisAngle(YA, P.base).multiply(H.q);
+    const c = P.gal ? CT.G.cam : CT.cam; c.position.set(P.x, P.y, P.z); c.quaternion.copy(q); c.updateMatrixWorld();
+  }
+  const mid = () => [innerWidth / 2, innerHeight / 2];
   /* ═══ панели ═══
      Текст рисуется на холсте и висит в городе плоскостью. Размеры — в точках холста:
      карточка шириной 52°, обычный текст — 2,2°, мельче 1,8° не бывает. */
   const PW = 1024, PAD = 46, M_PX = 2 * 2.2 * Math.tan(26 * D2R) / PW;
   const FF = '"Golos Text", system-ui, -apple-system, Roboto, sans-serif';
   const COL = { bg: '#101a26', bd: '#33475c', tx: '#f1ede2', sub: '#bccad8', btn: '#213a54', btnT: '#f4f1e8', pri: '#2b608f', off: '#18242f',
-    r: ['#8fe0b8', '#a9cff5', '#ffc766', '#ff9a90'] };
+    r: ['#d4dee6', '#f4a95e', '#ff9187', '#ff9187'] };      /* цвета окон сайта: светлое, оранжевое, красное */
   const ui = { g: null, h: null, main: null, menu: null, menuYaw: 0, yaw: 0, texts: [], hov: null };
   const cap = { p: null, t: '', yaw: 0, left: 0 };
 
@@ -284,7 +311,7 @@ VR = (() => {
       else if (b.k === 'kv') { meas.font = font(40, 400); const kw = 246; const y1 = y; ops.push(g => { g.font = font(40, 400); g.fillStyle = COL.sub; g.textAlign = 'left'; g.fillText(b.n, PAD, y1 + 40 * .86); }); texts.push(b.n); para(b.t, 40, 600, COL.tx, b.max || 2, PAD + kw, iw - kw); y += 6; }
       else if (b.k === 'gap') y += b.h;
       else if (b.k === 'bar') {                          /* сколько красных, жёлтых и обычных окон — одной полосой и словами */
-        const tot = b.v.reduce((a, v) => a + v, 0) || 1, y1 = y + 8, cl = [COL.r[3], COL.r[2], '#dfe4ea'], nm = ['К проверке', 'С замечаниями', 'Без проблем'], sh = b.v.filter(Boolean).length > 2 ? ['К проверке', 'Замечания', 'Без проблем'] : nm;
+        const tot = b.v.reduce((a, v) => a + v, 0) || 1, y1 = y + 8, cl = [COL.r[3], COL.r[1], '#dfe4ea'], nm = ['Замечания, проверка', 'Смежные акты', 'Без замечаний'], sh = b.v.filter(Boolean).length > 2 ? ['Замечания', 'Смежные', 'Без замечаний'] : nm;
         const it = b.v.map((v, i) => ({ v, c: cl[i], t: `${sh[i]} ${v}` })).filter(x => x.v);
         if (b.sm) { ops.push(g => { let x = PAD; it.forEach(q => { const w = Math.max(12, iw * q.v / tot - 4); g.fillStyle = q.c; g.fillRect(x, y1, Math.min(w, PAD + iw - x), 12); x += iw * q.v / tot; }); }); y += 28; continue; }
         ops.push(g => { let x = PAD; it.forEach((q, i) => { const w = Math.max(14, iw * q.v / tot - 4); g.fillStyle = q.c; g.fillRect(x, y1, Math.min(w, PAD + iw - x), 18); x += iw * q.v / tot; }); let tx = PAD, z = 38; const wd = () => { g.font = font(z, 600); return it.reduce((a, q) => a + g.measureText(q.t).width + 58, -30); }; while (z > 31 && wd() > iw) z--; g.font = font(z, 600); g.textAlign = 'left'; it.forEach(q => { g.fillStyle = q.c; g.beginPath(); g.arc(tx + 10, y1 + 51, 9, 0, 6.2832); g.fill(); g.fillStyle = COL.tx; g.fillText(q.t, tx + 26, y1 + 64); tx += g.measureText(q.t).width + 58; }); });
@@ -305,6 +332,10 @@ VR = (() => {
       } else if (b.k === 'btns') {
         const n = b.l.length, sm = b.s && b.s < 37, gp = sm ? 12 : 16, h = b.h || 96, av = iw + 20 - gp * (n - 1), wt = b.l.map(x => sm ? (meas.font = font(b.s, 600), meas.measureText(x.t).width) : x.fr || 1), tot = wt.reduce((a, v) => a + v, 0); let x = PAD - 10;
         b.l.forEach((q, i) => { const w = sm ? wt[i] + (av - tot) / n : av * wt[i] / tot;   /* в узкой панели место делим по длине слов */ btn(q, x, y, w, h, b.s); x += w + gp; }); y += h + 14;
+      } else if (b.k === 'chips') {                       /* статус и состояние — как цветные метки на карточке сайта */
+        const y1 = y, hh = 60; let x = PAD; meas.font = font(34, 600); const its = b.l.map(c => { const w = meas.measureText(c.t).width + (c.dot ? 74 : 44), o = { ...c, x, w }; x += w + 14; return o; });
+        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, 14); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
+        its.forEach(c => texts.push(c.t)); y += hh + 10;
       } else if (b.k === 'set') {
         const h = 92, y1 = y, sq = 104;
         ops.push(g => { g.font = font(42, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(b.n, PAD, y1 + h / 2 + 15); g.textAlign = 'center'; g.font = font(40, 400); g.fillText(b.v, W - PAD + 10 - sq - 132, y1 + h / 2 + 14); });
@@ -319,7 +350,7 @@ VR = (() => {
     const g = c.getContext('2d'); g.textBaseline = 'alphabetic';
     if (!sp.clear) { rr(g, 2, 2, L.W - 4, L.H - 4, 34); g.fillStyle = sp.bg || COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); }
     L.ops.forEach(f => f(g));
-    const tx = new T.CanvasTexture(c); tx.anisotropy = Math.min(8, rdr.capabilities.getMaxAnisotropy());
+    const tx = new T.CanvasTexture(c); tx.anisotropy = Math.min(8, R3.capabilities.getMaxAnisotropy()); tx.colorSpace = T.SRGBColorSpace;
     const w = L.W * M_PX, h = L.H * M_PX, me = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
     me.frustumCulled = false; me.renderOrder = sp.order || 1010;
     const p = { sp, me, w, h, yaw, pitch, d: dist, L, hits: L.hits, texts: L.texts, a: 0, dead: false }; ui.g.add(me); put(p); return p;
@@ -342,7 +373,7 @@ VR = (() => {
     'Главная': g => { g.beginPath(); g.moveTo(-25, 0); g.lineTo(0, -23); g.lineTo(25, 0); g.moveTo(-17, -5); g.lineTo(-17, 21); g.lineTo(17, 21); g.lineTo(17, -5); g.stroke(); },
     'Помощь': g => { g.beginPath(); g.arc(0, 0, 25, 0, 6.2832); g.stroke(); g.font = font(36, 700); g.textAlign = 'center'; g.fillText('?', 0, 13); },
   };
-  const MTIP = { search: 'Найти закон по теме или министерству', filters: 'Отобрать законы: по сфере и по состоянию', eyes: 'Если двоится, мелко или устали глаза', home: 'Вернуться к виду на весь город', help: 'Что можно спросить и как выйти' };
+  const MTIP = { search: 'Найти закон по теме или ведомству', filters: 'Отобрать законы: по кварталу и по состоянию', eyes: 'Если двоится, мелко или устали глаза', home: 'Вернуться к виду на весь город', help: 'Глаза и свет, обучение, выход' };
   const MENU = [['Поиск', 'search'], ['Фильтры', 'filters'], ['Главная', 'home'], ['Помощь', 'help']];
   /* меню под ногами: пять кнопок и строка «слышу / не слышу» */
   function menuSpec() {
@@ -369,9 +400,9 @@ VR = (() => {
   function drawMenu() {
     const L = menuSpec();
     if (!ui.menu) {
-      const c = document.createElement('canvas'); c.width = L.W; c.height = L.H; const tx = new T.CanvasTexture(c); tx.anisotropy = 4;
+      const c = document.createElement('canvas'); c.width = L.W; c.height = L.H; const tx = new T.CanvasTexture(c); tx.anisotropy = 4; tx.colorSpace = T.SRGBColorSpace;
       const w = L.W * M_PX, h = L.H * M_PX, me = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tx, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
-      me.frustumCulled = false; me.renderOrder = 1008; ui.g.add(me); ui.menu = { me, w, h, yaw: 0, pitch: -30.4 * D2R, d: 2.2, c, a: 1 };
+      me.frustumCulled = false; me.renderOrder = 1008; ui.g.add(me); ui.menu = { me, w, h, yaw: 0, pitch: ui.menuP, d: 2.2, c, a: 1 };
     }
     const m = ui.menu, g = m.c.getContext('2d'); g.clearRect(0, 0, m.c.width, m.c.height); L.ops.forEach(f => f(g)); m.hits = L.hits; m.texts = L.texts; m.me.material.map.needsUpdate = true; put(m);
   }
@@ -381,24 +412,27 @@ VR = (() => {
     if (cap.p) { cap.p.dead = true; ui.dying.push(cap.p); cap.p = null; } cap.t = t || ''; if (!t) return;
     meas.font = font(40, 600); const w = Math.min(PW, Math.max(420, meas.measureText(t).width + 100));
     cap.p = panel({ w, pad: 20, order: 1012, bg: dim ? '#18222d' : '#1b3247', b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -21.5 * D2R, 2.15); cap.left = sec || 3.5;
+    /* без карточки подпись висит над городом, где пусто, а не поверх зданий */
+    if (!ui.main || ui.main.low) { const p = cap.p, top = ui.main ? Math.atan(Math.tan(ui.main.pitch) + ui.main.h / 2 / ui.main.d) : 7 * D2R; p.pitch = Math.atan(Math.tan(top + 2 * D2R) + p.h / 2 / p.d); put(p); }
   }
   const note = t => caption(t, 5);                          /* голосом — только по просьбе, см. tell() */
 
-  function texDot(fn, n) { const c = document.createElement('canvas'); c.width = c.height = n; fn(c.getContext('2d'), n); return new T.CanvasTexture(c); }
+
+  function texDot(fn, n) { const c = document.createElement('canvas'); c.width = c.height = n; fn(c.getContext('2d'), n); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; }
   const flatMat = o => new T.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, ...o });
   function ring(r0, r1, col, op) { const g = new T.RingGeometry(r0, r1, 72, 1, Math.PI / 2, -Math.PI * 2), m = new T.Mesh(g, flatMat({ color: col, opacity: op, side: T.DoubleSide })); m.frustumCulled = false; return m; }
   const part = (m, v) => m.geometry.setDrawRange(0, Math.round(72 * clamp(v, 0, 1)) * 6);
+  let OV = null;                                            /* слой карточек и меню: рисуется поверх города */
   function buildUI() {
     QX = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2); ZA = new T.Vector3(0, 0, 1); YA = new T.Vector3(0, 1, 0); tmpV = new T.Vector3(); tmpQ = new T.Quaternion();
     H.q = null; H.raw = null; H.my = H.mp = 0; H.yaw0 = null; H.flat = true; H.side = false; H.ang = 0; cssTurn = turnWant = 0;
-    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.lifting = 0; MO = null; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; cap.p = null;
-    scn.add(ui.g); scn.add(ui.h);
+    OV = new T.Scene();
+    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.pills = []; ui.lifting = 0; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; ui.menuP = -40 * D2R; cap.p = null;
+    OV.add(ui.g); OV.add(ui.h);
     /* затемнение города под карточкой и при переходах */
     ui.dim = new T.Mesh(new T.PlaneGeometry(8, 8), flatMat({ color: 0x05090e, opacity: 1 })); ui.dim.position.z = -1; ui.dim.renderOrder = 1000; ui.dim.frustumCulled = false; ui.h.add(ui.dim);
-    /* при ходьбе джойстиком края поля зрения темнеют — так меньше укачивает */
-    ui.vig = new T.Mesh(new T.PlaneGeometry(3.2, 3.2), flatMat({ map: texDot((g, n) => { const a = g.createRadialGradient(n / 2, n / 2, n * .12, n / 2, n / 2, n * .4); a.addColorStop(0, 'rgba(4,8,12,0)'); a.addColorStop(1, 'rgba(4,8,12,1)'); g.fillStyle = a; g.fillRect(0, 0, n, n); }, 256), opacity: 0 })); ui.vig.position.z = -1; ui.vig.renderOrder = 1001; ui.vig.frustumCulled = false; ui.h.add(ui.vig);
-    /* город за раскрытым домом притушен, как на карте сайта; после этой шторки глубина начинается заново — дом не прячется за городом */
-    ui.veil = new T.Mesh(new T.PlaneGeometry(12, 12), flatMat({ color: 0x0a0e13, opacity: 0 })); ui.veil.position.z = -1; ui.veil.renderOrder = 905; ui.veil.frustumCulled = false; ui.veil.visible = false; ui.veil.onAfterRender = () => { rdr.state.buffers.depth.setMask(true); rdr.clearDepth(); }; ui.h.add(ui.veil);
+    /* в полёте края поля зрения темнеют — так меньше укачивает */
+    ui.vig = new T.Mesh(new T.PlaneGeometry(3.2, 3.2), flatMat({ map: texDot((g, n) => { const a = g.createRadialGradient(n / 2, n / 2, n * .12, n / 2, n / 2, n * .4); a.addColorStop(0, 'rgba(4,8,12,0)'); a.addColorStop(1, 'rgba(4,8,12,1)'); g.fillStyle = a; g.fillRect(0, 0, n, n); }, 256), opacity: 0 })); ui.vig.position.z = -1; ui.vig.renderOrder = 1001; ui.vig.frustumCulled = false; ui.vig.visible = false; ui.h.add(ui.vig);
     ui.hov = new T.Mesh(new T.PlaneGeometry(1, 1), flatMat({ color: 0xffffff, opacity: .14 })); ui.hov.renderOrder = 1011; ui.hov.visible = false; ui.hov.frustumCulled = false; ui.g.add(ui.hov);
     /* точка взгляда и кружок внизу */
     const c = ui.ret = new T.Group(); ui.h.add(c); const u = D2R;
@@ -408,298 +442,167 @@ VR = (() => {
     ui.low = new T.Group(); ui.low.position.y = -Math.tan(14 * u); c.add(ui.low);
     const lb = new T.Mesh(new T.CircleGeometry(2.25 * u, 48), flatMat({ color: 0x0a0f15, opacity: .85 })), lt = ring(1.45 * u, 1.95 * u, 0x5d7186, 1); ui.r2 = ring(1.45 * u, 1.95 * u, 0xffd98a, 1);
     lb.renderOrder = 1022; lt.renderOrder = 1023; ui.r2.renderOrder = 1024; ui.low.add(lb, lt, ui.r2);
-    const lc = document.createElement('canvas'); lc.width = 880; lc.height = 186; ui.lc = lc; ui.lab = new T.Mesh(new T.PlaneGeometry(880 / 22 * u, 186 / 22 * u), flatMat({ map: new T.CanvasTexture(lc) })); ui.lab.position.y = -6.7 * u; ui.lab.renderOrder = 1023; ui.low.add(ui.lab);
+    const lc = document.createElement('canvas'); lc.width = 880; lc.height = 186; ui.lc = lc; const lx = new T.CanvasTexture(lc); lx.colorSpace = T.SRGBColorSpace;
+    ui.lab = new T.Mesh(new T.PlaneGeometry(880 / 22 * u, 186 / 22 * u), flatMat({ map: lx })); ui.lab.position.y = -6.7 * u; ui.lab.renderOrder = 1023; ui.low.add(ui.lab);
     [back, dot, lb, lt, ui.lab].forEach(m => { m.frustumCulled = false; }); ui.retD = 2.2;
-    /* подсветка дома и окна, на которые смотрят */
-    ui.w = new T.Group(); scn.add(ui.w);
-    ui.box = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1, 1, 1)), new T.LineBasicMaterial({ color: 0xffe9b8, transparent: true, opacity: .9, fog: false })); ui.box.visible = false;
-    const ft = texDot((g, n) => { g.strokeStyle = '#fff'; g.lineWidth = n * .07; g.strokeRect(n * .06, n * .06, n * .88, n * .88); }, 128);
-    const fm = () => new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: ft, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false, side: T.DoubleSide }));
-    ui.fr = fm(); ui.cur = fm(); ui.cur.material.color.set(0xffd98a); ui.fr.renderOrder = ui.cur.renderOrder = 890; ui.fr.visible = ui.cur.visible = false; ui.w.add(ui.box, ui.fr, ui.cur);
-    /* названия районов над кварталами — видны с высоты */
-    ui.tags = DIRS.map(d => {
-      const c2 = document.createElement('canvas'), g = c2.getContext('2d'); g.font = font(44, 600); const w = Math.ceil(g.measureText(d.name).width) + 84; c2.width = w; c2.height = 84;
-      rr(g, 2, 2, w - 4, 80, 40); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = HU(d); g.stroke(); g.beginPath(); g.arc(36, 42, 11, 0, 6.2832); g.fillStyle = HU(d); g.fill(); g.font = font(44, 600); g.fillStyle = COL.tx; g.fillText(d.name, 58, 58);
-      const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c2), transparent: true, fog: false, depthTest: false, toneMapped: false })), v = d.R + d.QD * .5;
-      s.position.set(d.ca * v - d.sa * d.uC, (m => m + (m > 450 ? 92 : 135))(Math.max(...d.towers.map(t => t.h + t.ch))), d.sa * v + d.ca * d.uC); s.renderOrder = 900; s.userData = { d, w, h: 84 }; ui.w.add(s); return s;
-    });
-    /* цифра над домом: красная — сколько законов пора проверить, жёлтая — с замечаниями, галочка — всё чисто */
-    ui.pins = TOWERS.map(t => {
-      const c3 = document.createElement('canvas'); c3.width = c3.height = 96; const g = c3.getContext('2d'), v = t.risky || t.warn; g.beginPath(); g.arc(48, 48, 42, 0, 6.2832); g.fillStyle = t.risky ? COL.r[3] : t.warn ? COL.r[2] : '#1d3b34'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#0a0f15'; g.stroke();
-      if (v) { g.font = font(54, 700); g.textAlign = 'center'; g.fillStyle = '#10161e'; g.fillText(v, 48, 67); } else { g.strokeStyle = COL.r[0]; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(30, 50); g.lineTo(43, 63); g.lineTo(67, 35); g.stroke(); }
-      const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c3), transparent: true, fog: false, toneMapped: false })); s.position.set(t.x, t.h + t.ch + 44, t.z); s.renderOrder = 880; s.userData = { t }; ui.w.add(s); return s;
-    });
-    ui.names = TOWERS.map(t => {
-      const c2 = document.createElement('canvas'), g = c2.getContext('2d'); g.font = font(40, 600); const w = Math.ceil(g.measureText(t.m.short).width) + 44; c2.width = w; c2.height = 70;
-      rr(g, 2, 2, w - 4, 66, 22); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.font = font(40, 600); g.fillStyle = COL.tx; g.textAlign = 'center'; g.fillText(t.m.short, w / 2, 49);
-      const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c2), transparent: true, fog: false, depthTest: false, toneMapped: false })); s.renderOrder = 895; s.visible = false; s.userData = { t, w, h: 70 }; ui.w.add(s); return s;
-    });
+    /* рамка вокруг этажа, на который смотрят (здание подсвечивает сам сайт — кольцом на земле) */
+    ui.w = new T.Group(); CT.scene.add(ui.w);
+    ui.box = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1, 1, 1)), new T.LineBasicMaterial({ color: 0x2f4a68, transparent: true, opacity: .95, fog: false, depthTest: false })); ui.box.renderOrder = 990; ui.box.visible = false; ui.w.add(ui.box);
     drawMenu();
   }
   function dropUI() {
-    [ui.g, ui.h, ui.w].forEach(g => { if (!g) return; scn.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) { if (m.map) m.map.dispose(); m.dispose(); } }); });
-    ui.g = ui.h = ui.w = ui.main = ui.menu = null; cap.p = null; ui.dying = [];
+    pillsOff();
+    [ui.g, ui.h, ui.w].forEach(g => { if (!g) return; if (g.parent) g.parent.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) { if (m.map) m.map.dispose(); m.dispose(); } }); });
+    ui.g = ui.h = ui.w = ui.main = ui.menu = null; cap.p = null; ui.dying = []; ui.side = []; OV = null;
+    numbersOff();
     E.rt.forEach((r, i) => { if (r) r.dispose(); E.rt[i] = null; E.mesh[i] && (E.mesh[i].geometry.dispose(), E.mesh[i].material.dispose()); E.mesh[i] = null; }); E.scene = null;
   }
 
-  /* ═══ места: где стоит человек ═══ */
-  /* окно закона так, как оно нарисовано на фасаде (f = 0 — к улице) */
-  function winAt(t, id) {
-    const l = LAW[id], i = l._sub.wr0 + Math.floor(l._q / t.wcols); return winCell(t, i, l._q % t.wcols, t._vr ? t._vr.f : 0);
-  }
-  function winCell(t, i, c, f) {
-    const a = Q4[f], b = Q4[(f + 1) & 3], n = [[0, -1], [1, 0], [0, 1], [-1, 0]][f], fr = (c + .5) / t.wcols, y0 = Math.min(t.h * .15, 22), fh = (t.h - y0) / t.wrows;
-    const p = loc(t, (a[0] + (b[0] - a[0]) * fr) * t.w / 2 + n[0] * 1.2, (a[1] + (b[1] - a[1]) * fr) * t.d / 2 + n[1] * 1.2);
-    return { x: p[0], y: y0 + (i + .5) * fh, z: p[1], nx: n[0] * t.cr - n[1] * t.sr, nz: n[0] * t.sr + n[1] * t.cr, w: (f & 1 ? t.d : t.w) / t.wcols * .72, h: fh * .86 };
-  }
-  function cityPose() { const a = -Math.PI / 2 + .35, r = RMAXR * 1.12; return { x: Math.cos(a) * r, z: Math.sin(a) * r, y: 430, yaw: a + Math.PI }; }
-  /* напротив фасада, чтобы дом был виден целиком без запрокидывания головы. У части домов окна со
-     стороны улицы закрыты колоннами или стеклянной стеной, поэтому сторону выбираем сами:
-     ту, где видно больше окон-законов и есть куда отойти. Считаем один раз на дом */
-  function facePose(t, f) {
-    const n = [[0, -1], [1, 0], [0, 1], [-1, 0]][f], nx = n[0] * t.cr - n[1] * t.sr, nz = n[0] * t.sr + n[1] * t.cr, fw = f & 1 ? t.d : t.w, hf = (f & 1 ? t.w : t.d) / 2;
-    const want = clamp(t.h * 1.02, 165, 530), c0 = loc(t, n[0] * hf + (f & 1 ? 0 : fw * .18), n[1] * hf + (f & 1 ? fw * .18 : 0));
-    let free = want; for (let o = 34; o < want; o += 30) { const k = WK.clearRay(c0[0] + nx * o, c0[1] + nz * o, nx, nz, want - o + 30); if (k >= want - o) { free = want; break; } if (o + k > 90) { free = o + k; break; } free = 60; }
-    const d = free >= want ? want : Math.max(80, free - 24);
-    return { x: c0[0] + nx * d, z: c0[1] + nz * d, y: clamp(t.h * .34, 60, 200), yaw: Math.atan2(-nz, -nx), d, room: d / want };
-  }
-  function housePose(t) {
-    if (t._vr) return t._vr;
-    const rc = new T.Raycaster(), o = new T.Vector3(), v = new T.Vector3(), glass = R.city.children.filter(m => m.isMesh && m.material.isMeshStandardMaterial); let best = null;
-    const ids = t.subs.flatMap(x => x.laws), walls = [t._3.far, ...TOWERS.filter(o => o !== t && Math.hypot(o.x - t.x, o.z - t.z) < 900).map(o => o._3.far)], ev = Math.ceil(ids.length / 14);
-    for (const f of [0, 2, 1, 3]) {
-      const p = facePose(t, f); o.set(p.x, p.y, p.z); let ok = 0, n = 0;
-      ids.forEach((id, i) => { if (i % ev) return; n++; const l = LAW[id], w = winCell(t, l._sub.wr0 + Math.floor(l._q / t.wcols), l._q % t.wcols, f); v.set(w.x, w.y, w.z).sub(o); const L = v.length(); rc.set(o, v.normalize()); rc.near = 1; rc.far = L - 2.5; if (!rc.intersectObjects(walls, false).length && !rc.intersectObjects(glass, false).length) ok++; });
-      p.f = f; p.seen = ok / n; p.score = p.seen * 1.6 + Math.min(1, p.room) * .6 + (f ? 0 : .08); if (!best || p.score > best.score) best = p;
+  /* ═══ данные города в виде, удобном для экранов и голоса ═══
+     Те же 348 законов и 22 ведомства, что на сайте: сфера сайта — квартал, подсфера — этаж. */
+  let LAW = [], TOWERS = [], DIRS = [], TMAP = {};
+  function data() {
+    if (TOWERS.length) return;
+    const D = CT.DATA;
+    DIRS = Object.entries(CT.SECTORS).map(([id, s]) => ({ id, name: s.name, color: s.color, towers: [], n: 0 }));
+    for (const m of D.ministries) {
+      const d = DIRS.find(x => x.id === CT.sectorOf(m.id)), t = { mk: m.id, m: { name: m.name, short: m.short }, dir: d, subs: [], n: 0, risky: 0, warn: 0 };
+      t.b = CT.blds.find(b => b.min.id === m.id);
+      m.subs.forEach((s, j) => t.subs.push({ id: s.id, name: s.name, laws: s.laws.slice(), n: s.laws.length, j, tower: t, risky: 0, warn: 0 }));
+      TOWERS.push(t); TMAP[m.id] = t; if (d) d.towers.push(t);
     }
-    return t._vr = best;
-  }
-  /* откуда смотреть на раскрытое здание: с угла, чтобы видеть две стены, и там, где его ничто не загораживает */
-  const topOf = t => t.h + t.ch + openGap(t) * (t.subs.length - 1), tanD = a => Math.tan(a * D2R);
-  function openPose(t) {
-    if (t._op) return t._op; const h = housePose(t), H2 = topOf(t), y = H2 * tanD(-BOTP) / (tanD(-BOTP) + tanD(TOPP)); let best = null;
-    for (const o of [34, -34, 46, -46, 22, -22, 60, -60, 8, -8, 80, -80, 115, -115, 146, -146, 180]) {
-      const a = h.yaw + o * D2R, dx = Math.cos(a), dz = Math.sin(a), hw = Math.max(...Q4.map(q => { const c = loc(t, q[0] * t.w / 2, q[1] * t.d / 2); return Math.abs(-(c[0] - t.x) * dz + (c[1] - t.z) * dx); })), D = Math.max(H2 / (tanD(TOPP) - tanD(BOTP)), hw / tanD(7.5), 300); let k = Math.abs(Math.abs(o) - 34) / 110;
-      for (const q of TOWERS) if (q !== t) { const x = q.x - t.x, z = q.z - t.z, al = -(x * dx + z * dz), la = Math.abs(-x * dz + z * dx), R0 = Math.max(q.w, q.d) * .62; if (al > 0 && al < D + R0 + 60 && la < R0 + 45) k += q.h > y * .5 ? 1 : .4; if (Math.abs(al - D) < R0 + 70 && la < R0 + 70) k += 6; }
-      if (!best || k < best.k) best = { k, yaw: a, hw, D, y, ang: Math.atan(hw / D) / D2R };
+    for (const l0 of D.laws) {
+      const t = TMAP[l0.m], so = t && t.subs.find(x => x.id === l0.s), l = { ...l0, issues: l0.issues || [], fixes: l0.fixes || [] }; l._sub = so || null; LAW[l.id] = l;
+      if (!so) continue; t.n++; if (l.risk >= 2) { t.risky++; so.risky++; } else if (l.risk === 1) { t.warn++; so.warn++; }
     }
-    return t._op = best;
+    DIRS.forEach(d => { d.n = d.towers.reduce((a, t) => a + t.n, 0); });
   }
-  function viewPose(t) { const o = openPose(t); return { x: t.x - Math.cos(o.yaw) * o.D, z: t.z - Math.sin(o.yaw) * o.D, y: o.y, yaw: o.yaw - TX * D2R, D: o.D }; }
-  /* у этажа: ближе и чуть выше его крыши */
-  const roofOf = (t, f) => { const yb = Math.min(t.h * .15, 22), so = t.subs[f]; return (f === t.subs.length - 1 ? t.h : yb + (so.wr0 + so.wrows) * (t.h - yb) / t.wrows) + openGap(t) * f; };
-  function floorPose(t, f) { const o = openPose(t), D = clamp(o.hw / tanD(9), 230, Math.max(260, o.D * .8)), L = sheetLay(t.subs[f].laws.length); return { x: t.x - Math.cos(o.yaw) * D, z: t.z - Math.sin(o.yaw) * D, y: roofOf(t, f) - D * tanD(L.base(L.rows - 1)), yaw: o.yaw, D }; }
-  /* названия районов не должны наезжать друг на друга: дальние поднимаем выше */
-  function spreadTags() {
-    const a = ui.tags.map(s => { const dx = s.position.x - P.x, dz = s.position.z - P.z, d = Math.hypot(dx, dz), y = s.userData.y0 = s.userData.y0 || s.position.y; s.position.y = y; return { s, d, yaw: Math.atan2(dz, dx), w: s.userData.w / 25 / 2 * D2R, p: Math.atan2(y - P.y, d) }; }).sort((x, y) => x.d - y.d);
-    a.forEach((t, i) => { for (let k = 0; k < 4; k++) { const c = a.slice(0, i).find(o => Math.abs(wrapA(o.yaw - t.yaw)) < o.w + t.w + .02 && Math.abs(o.p - t.p) < 4.6 * D2R); if (!c) break; t.p = c.p + 4.8 * D2R; } t.s.position.y = P.y + Math.tan(t.p) * t.d; });
-  }
-  /* имена домов в районе: висят над крышами и расходятся по высоте, если тесно */
-  function spreadNames(d) {
-    const a = ui.names.filter(s => s.userData.t.dir === d).map(s => { const t = s.userData.t, dx = t.x - P.x, dz = t.z - P.z, D = Math.hypot(dx, dz), y = t.h + t.ch + 44 + D * .045; s.position.set(t.x, y, t.z); return { s, D, yaw: Math.atan2(dz, dx), w: s.userData.w / 50 * D2R, p: Math.atan2(y - P.y, D) }; }).sort((x, y) => x.p - y.p);
-    a.forEach((t, i) => { for (let k = 0; k < 6; k++) { const c = a.slice(0, i).find(o => Math.abs(wrapA(o.yaw - t.yaw)) < o.w + t.w + .015 && Math.abs(o.p - t.p) < 3.3 * D2R); if (!c) break; t.p = c.p + 3.4 * D2R; } t.s.position.y = P.y + Math.tan(t.p) * t.D; });
-  }
+  const probT = t => t.risky + t.warn;                     /* «проблемных», как на сайте: всё, что не «без замечаний» */
+  const probW = n => n ? `проблемных: ${n}` : 'замечаний нет';
+  const vedN = n => `${n} ${plural(n, 'ведомство', 'ведомства', 'ведомств')}`, flN = n => `${n} ${plural(n, 'этаж', 'этажа', 'этажей')}`;
+  const bldOf = t => t.b || (t.b = CT.blds.find(b => b.min.id === t.mk));
+
+  /* ═══ место в городе: те же уровни и перелёты, что на сайте ═══ */
   const opened = pl => !!(pl && (pl.k === 'in' || pl.k === 'house' && !pl.plain));
-  const samePlace = (a, b) => a && b && a.k === b.k && !a.plain === !b.plain && a.t === b.t && a.d === b.d && a.f === b.f;
-  function stand(p) { P.x = p.x; P.y = p.y; P.z = p.z; P.vx = P.vz = P.vy = 0; P.base = -p.yaw - Math.PI / 2 - (H.q ? H.yaw : 0); }
+  const samePlace = (a, b) => !!(a && b && a.k === b.k && a.d === b.d && a.t === b.t && a.f === b.f && !!a.plain === !!b.plain);
   function fade(cb, v) { fadeTo = 1; fadeV = v || 3; fadeCb = cb; }
-  /* район целиком: стоим над площадью, лицом к его домам */
-  function dirPose(d) { const v = d.R - 430, x = d.ca * v - d.sa * d.uC * .6, z = d.sa * v + d.ca * d.uC * .6, c = dirMid(d); return { x, z, y: 165, yaw: Math.atan2(c.z - z, c.x - x) }; }
-  const dirMid = d => { const v = d.R + d.QD * .5; return { x: d.ca * v - d.sa * d.uC, z: d.sa * v + d.ca * d.uC }; };
-  const poseOf = pl => pl.k === 'city' ? cityPose() : pl.k === 'dir' ? dirPose(pl.d) : pl.plain ? housePose(pl.t) : pl.k === 'in' ? floorPose(pl.t, pl.f) : viewPose(pl.t), fogOf = pl => pl.k === 'city' ? (DARK ? .0001 : .00007) : pl.k === 'dir' ? (DARK ? .00015 : .0001) : (DARK ? .00026 : .00018);
-  /* ——— перелёт ———
-     Сначала плавно вверх, потом над крышами, потом мягко вниз. Город при этом разворачивается медленно,
-     а края поля зрения темнеют: так в очках меньше укачивает. Высоту подбираем так, чтобы не задеть ни один дом */
   let FL = null, quick = false;
-  const soft = u => u * u * u * (u * (u * 6 - 15) + 10);
-  /* ход без рывков: мягкий разгон, ровная середина, мягкая остановка. Середина не «стреляет», поэтому можно лететь быстрее */
-  const glide = (u, a) => { const V = 1 / (1 - a), s = x => x * x * x - x * x * x * x / 2; u = clamp(u, 0, 1); return u < a ? V * a * s(u / a) : u > 1 - a ? 1 - V * a * s((1 - u) / a) : V * (u - a / 2); };
-  const flyAt = (f, u) => { const e = glide(u, .4); if (f.slide) return { x: lerp(f.a.x, f.b.x, e), z: lerp(f.a.z, f.b.z, e), y: lerp(f.a.y, f.b.y, e) }; const h = glide((u - .05) / .9, .42); return { x: lerp(f.a.x, f.b.x, h), z: lerp(f.a.z, f.b.z, h), y: lerp(f.a.y, f.b.y, e) + f.up * (1 - Math.pow(2 * e - 1, 4)) }; };
-  function clearPath(f) {
-    for (let k = 1; k < 60; k++) { const p = flyAt(f, k / 60); for (const t of TOWERS) { const dx = p.x - t.x, dz = p.z - t.z; if (p.y < t.h + t.ch + 30 && Math.abs(dx * t.cr + dz * t.sr) < t.w / 2 + 34 && Math.abs(-dx * t.sr + dz * t.cr) < t.d / 2 + 34) return false; } } return true;
+  function nav(pl) {
+    if (pl.k === 'city') CT.goCity(); else if (pl.k === 'dir') CT.goSector(pl.d.id);
+    else if (pl.k === 'house') { CT.goBuilding(pl.t.mk); CT.hideLabels(); }
+    else if (pl.k === 'in') { CT.goFloor(pl.t.mk, pl.f); CT.G.goalYaw = CT.G.yaw = 0; numbers(); galBg(); }
+    CT.setHover(null); CT.setHi(null);
   }
-  function flyTo(pl, pose) {
-    const dist = Math.hypot(pose.x - P.x, pose.z - P.z), front = clamp(H.body || 0, -1.2, 1.2), b1 = -pose.yaw - Math.PI / 2 - front, dB = wrapA(b1 - P.base);
-    const f = { pl, pose, front, a: { x: P.x, y: P.y, z: P.z, base: P.base, fog: scn.fog.density }, b: { x: pose.x, y: pose.y, z: pose.z }, dB, fog: fogOf(pl), up: clamp(dist * .12, 18, 130), t: 0 };
-    for (let g = 0; g < 24 && !clearPath(f); g++) f.up += 32;
-    f.dur = Math.max(clamp(1.35 + (dist + f.up * 1.5) / 620, 2.2, 3.9), Math.abs(dB) / D2R * 1.67 / 62); P.vx = P.vz = P.vy = 0; FL = f;
+  /* досмотреть перелёт сайта сразу: для «без полёта» и для входа в очки */
+  function settle() { for (let i = 0; i < 44 && (CT.flight || i < 6); i++) CT.step(.05); }
+  function floorView(t, f) {
+    const b = bldOf(t), g = new T.Vector3(b.bx, b.fy(f, 1) + b.fh / 2, b.bz); b.g.localToWorld(g);
+    return { tx: g.x, ty: g.y, tz: g.z, yaw: b.g.rotation.y + .42, pitch: 20 * D2R, dist: 66 };
   }
-  /* от дома к этажу и обратно: короткий плавный ход по прямой */
-  function slideTo(pl, pose) {
-    const front = MO.front || 0, dB = wrapA(-pose.yaw - Math.PI / 2 - front - P.base), dist = Math.hypot(pose.x - P.x, pose.z - P.z, pose.y - P.y);
-    FL = { pl, pose, front, slide: 1, a: { x: P.x, y: P.y, z: P.z, base: P.base, fog: scn.fog.density }, b: { x: pose.x, y: pose.y, z: pose.z }, dB, fog: fogOf(pl), up: 0, t: 0, dur: clamp(.8 + dist / 520, 1, 1.7) }; P.vx = P.vz = P.vy = 0;
-  }
-  function flyStep(dt) {
-    const f = FL; f.t += dt; if (!MO && opened(f.pl) && f.t > f.dur * .74) moOpen(f.pl.t, f.pl.k === 'in' ? f.pl.f : -1);      /* подлетаем — и здание уже раскрывается */
-    const u = clamp(f.t / f.dur, 0, 1), e = glide(u, .4), p = flyAt(f, u); f.v = Math.sin(Math.PI * u);
-    P.x = p.x; P.y = p.y; P.z = p.z; P.base = f.a.base + f.dB * glide(u, .4); scn.fog.density = lerp(f.a.fog, f.fog, e); if (u >= 1) land();
-  }
-  function land() { const f = FL; if (!f) return; FL = null; P.x = f.pose.x; P.y = f.pose.y; P.z = f.pose.z; P.base = f.a.base + f.dB; P.vx = P.vz = P.vy = 0; arrive(f.pl, f.front); if (f.then) slideTo(place, poseOf(place)); }
-  function arrive(pl, front) {
-    scn.fog.density = fogOf(pl); ui.cur.visible = false; if (pl.k === 'city' || pl.k === 'dir') spreadTags(); if (pl.k === 'dir') spreadNames(pl.d);
-    /* карточка и меню оказываются там же, где новый дом, — прямо перед глазами */
-    ui.menuYaw = front; ui.yaw = front; if (ui.main) { ui.main.yaw = front; ui.main.a = Math.min(ui.main.a, .02); put(ui.main); } if (opened(pl)) { if (!MO || MO.out || MO.t !== pl.t) moOpen(pl.t, pl.k === 'in' ? pl.f : -1, arrive.now); MO.front = front; } arrive.now = 0; if (cap.p) { cap.p.yaw = front; put(cap.p); } sides(); G.from = H.dir ? H.dir.clone() : null;
-  }
-  /* ——— здание раскрывается по этажам, как на сайте ———
-     Не макет, а тот самый дом, который стоит в городе, на своём месте: город вокруг гаснет, этажи расходятся,
-     слева — темы. Выбрали тему — подлетаем к её этажу, всё, что выше, растворяется, и на этаже встают листы-законы */
-  let MO = null;
-  const MD = 7, TOPP = 16, BOTP = -20, TX = 11, PPD = 18, INK = ['#1d7a55', '#2b5f9e', '#9a5b00', '#b3261e'], STW = ['Без замечаний', 'Есть смежный', 'Есть замечание', 'Пора проверить'];
-  const tan = a => Math.tan(a * D2R);
-  const moMat = o => new T.MeshBasicMaterial({ transparent: true, fog: false, toneMapped: false, ...o });
-  function moMesh(g, m, ord, par) { const x = new T.Mesh(g, m); x.renderOrder = ord; x.frustumCulled = false; (par || MO.root).add(x); return x; }
-  function moTex(w, h, fn) { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.anisotropy = Math.min(8, rdr.capabilities.getMaxAnisotropy()); return t; }
-  /* подпись-пилюля; одна строка, длинные названия чуть мельче, а не в две строки */
-  const cssv = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
-  function moPill(lines, o) {
-    const K = { bg: cssv('--card') || (DARK ? '#161d2a' : '#ffffff'), ink: cssv('--ink'), sub: cssv('--ink2'), r3: cssv('--r3') }, fnt = (l, z) => l.it ? `italic 500 ${z}px ${cssv('--serif') || 'Georgia, serif'}` : font(z, l.w || 600);
-    const pd = o.pd || 26, ms = document.createElement('canvas').getContext('2d'), parts = l => l.p || [[l.t, l.c]], L = lines.map(l => { let z = l.s; const w = () => { ms.font = fnt(l, z); return parts(l).reduce((a, q) => a + ms.measureText(q[0]).width, 0); }; while (z > (l.min || z) && w() > o.max) z--; return { ...l, s: z, wd: w() }; }), w = Math.ceil(Math.max(...L.map(l => l.wd)) + pd * 2 + (o.dot ? 34 : 0)), h = Math.ceil(L.reduce((a, l) => a + l.s * 1.28, 0) + (o.pv || 20));
-    const tx = moTex(w, h, g => { rr(g, 2, 2, w - 4, h - 4, L.length > 1 ? 24 : Math.min(h / 2 - 2, 40)); g.fillStyle = K.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = DARK ? '#34445a' : '#c3ccd8'; g.stroke(); let y = (o.pv || 20) / 2; if (o.dot) { g.beginPath(); g.arc(pd + 6, y + L[0].s * .64, 10, 0, 6.2832); g.fillStyle = o.dot; g.fill(); }
-      L.forEach(l => { let x = pd + (o.dot ? 34 : 0); g.textAlign = 'left'; g.font = fnt(l, l.s); parts(l).forEach(q => { g.fillStyle = K[q[1]] || q[1] || K.ink; g.fillText(q[0], x, y + l.s * .98); x += g.measureText(q[0]).width; }); y += l.s * 1.28; }); });
-    const u = D2R / PPD, m = moMesh(new T.PlaneGeometry(w * u, h * u), moMat({ map: tx, opacity: 0, depthTest: false, depthWrite: false }), 950); m.userData = { w: w / PPD, h: h / PPD, u, txt: lines.map(l => parts(l).map(q => q[0]).join('')).join(' | ') }; return m;
-  }
-  /* вторая строка подписи — слово в слово как на карте сайта: «6 НПА · 1 к проверке» */
-  const npa = (a, r) => ({ s: 32, min: 26, w: 500, p: [[a.toUpperCase(), 'sub'], ...(r ? [[' · ', 'sub'], [`${r} К ПРОВЕРКЕ`, 'r3']] : [])] });
-  const subsN = n => n + ' ' + plural(n, 'подсфера', 'подсферы', 'подсфер');
-  /* повесить подпись: ax — край по горизонтали в градусах, rt — это правый край */
-  function pinAt(m, yawD, pitD, rt, d) { const D = d || MD, q = m.userData; m.scale.setScalar(D); m.position.set(D * tan(yawD) - (rt ? q.w / 2 * D2R * D : 0), D * tan(pitD), -D); q.x = rt ? yawD - q.w / 2 : yawD; q.y = pitD; }
-  function paper(l, full) {
-    const pal = PAL(), cs = linesOf(l).split('|').filter(Boolean), W = full ? 300 : 168, H = full ? 372 : 224, f = W * .17;
-    let cutT = false; const tx = moTex(W, H, (g, w, h) => {
-      g.beginPath(); g.moveTo(2, 2); g.lineTo(w - f, 2); g.lineTo(w - 2, f); g.lineTo(w - 2, h - 2); g.lineTo(2, h - 2); g.closePath(); g.fillStyle = DARK ? '#e9edf2' : '#ffffff'; g.fill(); g.lineWidth = 2; g.strokeStyle = DARK ? '#b9c4cf' : '#b4bfca'; g.stroke(); g.beginPath(); g.moveTo(w - f, 2); g.lineTo(w - 2, f); g.lineTo(w - f, f); g.closePath(); g.fillStyle = pal.pap2; g.fill();
-      if (!full) { g.fillStyle = pal.pline; g.fillRect(w * .15, h * .2, w * .36, h * .065); for (let i = 0; i < 4; i++) { g.fillStyle = cs[i] || pal.pline; g.fillRect(w * .15, h * (.38 + i * .14), w * (cs[i] ? .7 : i === 3 ? .42 : .6), h * (cs[i] ? .075 : .055)); } return; }
-      const iw = w - 40, fit = z => { meas.font = font(z, 600); return l.t.split(/\s+/).every(x => meas.measureText(x).width <= iw); }; let z = 34; while (z > 23 && (!fit(z) || wrapT(l.t, z, 600, iw).length * z * 1.2 > h - 130)) z--;
-      const mx = Math.floor((h - 130) / (z * 1.2)), all = wrapT(l.t, z, 600, iw), ls = wrapT(l.t, z, 600, iw, mx); cutT = all.length > mx; g.font = font(z, 600); g.fillStyle = '#17202b'; g.textAlign = 'left'; ls.forEach((x, i) => g.fillText(x, 20, 54 + z * .8 + i * z * 1.2));
-      g.fillStyle = INK[l.risk]; g.fillRect(20, h - 62, w - 40, l.risk > 1 ? 9 : 4); g.font = font(29, 600); g.fillText(STW[l.risk], 20, h - 20);
-    }); tx.cutT = cutT; return tx;
-  }
-  /* как разложить листы: сколько рядов и где их основания, в градусах от взгляда прямо */
-  function sheetLay(n) {
-    const full = n <= 10, rows = full ? (n <= 4 ? 1 : 2) : 3, cols = Math.ceil(n / rows), aw = full ? (cols > 4 ? 10.4 : cols > 3 ? 11.8 : rows > 1 ? 12.2 : 13.6) : Math.min(7.4, 52 / cols - 1), ah = aw * (full ? 1.24 : 1.333), sx = aw + (full ? 1.2 : 1), sy = ah + (full ? 1.5 : 1.3), mid = rows > 1 ? 3 : 0;
-    return { n, full, rows, cols, aw, ah, sx, sy, mid, base: r => mid + ((rows - 1) / 2 - r) * sy - ah / 2 };
-  }
-  const rootAt = (g, p) => { g.position.set(p.x, p.y, p.z); g.rotation.y = -p.yaw - Math.PI / 2; g.scale.setScalar(p.D / MD); };
-  /* спрятать или вернуть обычный дом, пока на его месте стоит раскрытый */
-  function realHide(t, hide) {
-    t._3.far.visible = !hide; if (t._3.near) t._3.near.visible = !hide; if (t._3.sign) t._3.sign.visible = !hide; const W = R.win, Z = realHide.z || (realHide.z = new T.Matrix4().makeScale(0, 0, 0));
-    for (const [im, ar] of [[W.n, W.cn], [W.w, W.cw], [W.r, W.cr]]) { const a = im.instanceMatrix.array; let ch = 0; for (let i = 0; i < ar.length; i++) if (ar[i].t === t) { if (hide) { ar[i].m = Array.from(a.slice(i * 16, i * 16 + 16)); Z.toArray(a, i * 16); } else if (ar[i].m) { a.set(ar[i].m, i * 16); ar[i].m = null; } ch = 1; } if (ch) im.instanceMatrix.needsUpdate = true; }
-  }
-  function moOpen(t, f, now) {
-    moDrop(); const S = WK.split(t), n = t.subs.length, gap = openGap(t), op = openPose(t), vp = viewPose(t);
-    MO = { t, f: -1, g: new T.Group(), root: new T.Group(), fl: [], tags: [], docs: [], sheet: null, a: now ? 1 : 0, o: now ? 1 : 0, k: 0, tv: now ? 1 : 0, gap, op, vp, front: ui.menuYaw }; scn.add(MO.g); scn.add(MO.root); rootAt(MO.root, vp);
-    const pal = PAL(), wc = new T.Color(R.win.n.material.color), geo = B => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(B.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(B.n, 3)); g.setAttribute('color', new T.Float32BufferAttribute(B.c, 3)); return g; };
-    S.parts.forEach((pt, j) => {
-      const g = new T.Group(), ms = [], add = (ge, m) => { m.transparent = true; ms.push(m); moMesh(ge, m, 920 + j, g); }; MO.g.add(g);
-      for (const k of ['m', 'glass', 'metal', 'lamp']) if (pt[k].p.length) add(geo(pt[k]), S.mats[k].clone());
-      /* окна: обычные, жёлтые, красные. Горят ровно, без мигания */
-      const Wn = { p: [], n: [], c: [] }, cl = [wc, wc, new T.Color('#f2a51e'), new T.Color('#f0453b')];
-      pt.wins.forEach(w => { const ux = w.nz, uz = -w.nx, c = cl[w.r]; for (let a = 0; a < 3; a++) for (let b = 0; b < 2; b++) { const x0 = ((a + .055) / 3 - .5) * w.ww, x1 = ((a + .945) / 3 - .5) * w.ww, y0 = w.y + ((b + .06) / 2 - .5) * w.wh, y1 = w.y + ((b + .94) / 2 - .5) * w.wh, q = (x, y) => Wn.p.push(w.x + ux * x, y, w.z + uz * x); q(x0, y0); q(x1, y0); q(x1, y1); q(x0, y0); q(x1, y1); q(x0, y1); for (let z = 0; z < 6; z++) { Wn.n.push(w.nx, 0, w.nz); Wn.c.push(c.r, c.g, c.b); } } });
-      if (Wn.p.length) add(geo(Wn), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
-      const so = j < n ? t.subs[j] : null; let e = null; if (so) { e = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(t.w + 5, pt.hi - pt.lo, t.d + 5)), new T.LineBasicMaterial({ color: 0xffd98a, transparent: true, fog: false })); e.position.set(t.x, (pt.hi + pt.lo) / 2, t.z); e.rotation.y = -t.rot; e.renderOrder = 940; e.visible = false; e.frustumCulled = false; g.add(e); }
-      MO.fl.push({ g, ms, e, so, j: Math.min(j, n - 1), roof: j === n, mid: (pt.lo + pt.hi) / 2, h: 0, op: 1 });
-      if (!so) return; const dot = so.risky ? cssv('--r3') : HU(t.dir), one = { t: so.name, s: 38, min: 30, it: 1 }, p = moPill([one], { dot, max: 540, pd: 22, pv: n > 6 ? 8 : 18 }), p2 = moPill([one, npa(so.n + ' НПА', so.risky)], { dot, max: 540, pd: 22, pv: 18 }); p2.renderOrder = 952; p.userData.so = so; p.userData.p2 = p2; MO.tags.push(p);
-    });
-    MO.head = moPill([...wrapT(t.m.name, 42, 600, 820, 2).map(x => ({ t: x, s: 42 })), npa(`${t.abbr} · ${t.n} НПА · ${subsN(n)}`, t.risky)], { dot: HU(t.dir), max: 900, pd: 30, pv: 24 });
-    realHide(t, true); moAim(f, now); moFrame(0);
-  }
-  /* какая тема раскрыта: −1 — весь дом */
-  function moAim(f, now) {
-    if (!MO || MO.f === f && MO.f0 != null) return; MO.f0 = 1; MO.f = f; if (f >= 0) MO.lf = f; if (MO.sheet) { if (now || MO.k < .02) killSheet(MO.sheet); else { MO.sheet.out = 1; (MO.old = MO.old || []).push(MO.sheet); } MO.sheet = null; MO.docs = []; }
-    if (f >= 0) { moSheet(f); if (now) { MO.k = 1; MO.sheet.t = 9; } } else if (now) MO.k = 0;
-  }
-  function moSheet(f) {
-    const t = MO.t, so = t.subs[f], n = so.laws.length, L = sheetLay(n), { rows, cols, aw, ah, sx, full } = L, pal = PAL(), fp = floorPose(t, f), sh = { g: new T.Group(), docs: [], pills: [], t: 0, f, all: [], slab: new T.Group() }; scn.add(sh.g); rootAt(sh.g, fp); sh.g.add(sh.slab); MO.sheet = sh;
-    /* площадка — продолжение крыши этажа; второй ряд листов стоит на полке выше */
-    const M = c => moMat({ color: new T.Color(c) }), col = pal.plaza, ST = .95, zOf = r => MD + (rows - 1 - r) * ST, yOf = r => zOf(r) * tan(L.base(r)), y0 = yOf(rows - 1), hw = MD * tan(cols * sx / 2 + 1.4);
-    for (let r = 0; r < rows; r++) { const y = yOf(r), h = r === rows - 1 ? .13 : .07, w = hw * zOf(r) / MD, b = moMesh(new T.BoxGeometry(w * 2, h, ST), [M(shade(col, -.3)), M(shade(col, -.3)), M(col), M(shade(col, -.4)), M(shade(col, -.24)), M(col)], 928 + r, sh.slab); b.position.set(0, y - h / 2, -zOf(r)); sh.all.push(b); }
-    so.laws.forEach((id, k) => {
-      const l = LAW[id], r = Math.floor(k / cols), m = r === rows - 1 ? n - cols * (rows - 1) : cols, yw = (k % cols - (m - 1) / 2) * sx, p = L.base(r), z = zOf(r) - .1, w = z * D2R * aw, h = z * D2R * ah, tx = paper(l, full), y = yOf(r);
-      const d = moMesh(new T.PlaneGeometry(w, h), moMat({ map: tx, opacity: 0, side: T.DoubleSide }), 936 + r, sh.g); d.geometry.translate(0, h / 2, 0); d.position.set(z * tan(yw), y + .015, -z); d.rotation.y = -yw * D2R * .6;
-      const e = new T.Mesh(new T.PlaneGeometry(w * 1.06, h * 1.05), moMat({ color: 0xffd98a, depthWrite: false })); e.position.set(0, h / 2, -.012); e.renderOrder = 935; e.visible = false; d.add(e);
-      const el = moMesh(new T.CircleGeometry(w * .46, 28), moMat({ color: l.risk === 3 ? 0xc23a30 : 0x1d2732, opacity: 0, depthWrite: false }), 934, sh.slab); el.rotation.x = -Math.PI / 2; el.scale.y = .5; el.position.set(z * tan(yw), y + .006, -z + .08);
-      d.userData = { law: id, e, el, k, yw, y: p + ah / 2, aw, ah, full: full && !tx.cutT }; sh.docs.push(d); sh.all.push(d, el);
-    });
-    const put1 = m => { sh.g.add(m); sh.all.push(m); return m; };
-    pinAt(put1(moPill([{ t: so.name, s: 46, min: 36, it: 1 }, npa(`${t.abbr} · ${n} НПА`, so.risky)], { dot: so.risky ? cssv('--r3') : HU(t.dir), max: 900, pd: 30, pv: 24 })), 0, L.mid + rows * L.sy / 2 + 4.6, false, MD);
-    /* соседние темы: ниже и выше. В самых больших темах ещё «Списком» — названия на мелких листах не помещаются */
-    const py = L.base(rows - 1) - 5.4, pl = (tx, x, rt, id, go) => { const m = put1(moPill([{ t: tx, s: 35, min: 28, it: 1 }], { max: 440, pd: 24, pv: 20 })); pinAt(m, x, py, rt, MD); if (!rt) { m.userData.x = x + m.userData.w / 2; m.position.x = MD * tan(m.userData.x); } m.userData.id = id; m.userData.go = go; sh.pills.push(m); }, c = !full; 
-    if (c) { const m = put1(moPill([{ t: 'Списком', s: 34 }], { max: 300, pd: 24, pv: 20 })); pinAt(m, 0, py, false, MD); m.userData.id = 'all'; m.userData.go = allHere; sh.pills.push(m); }
-    if (f > 0) pl('▼ ' + t.subs[f - 1].name, c ? -7 : -.8, true, 'down', () => openFloor(t, f - 1)); if (f < t.subs.length - 1) pl(t.subs[f + 1].name + ' ▲', c ? 7 : .8, false, 'up', () => openFloor(t, f + 1));
-    MO.docs = sh.docs;
-  }
-  function moFree(o) { o.traverse(x => { if (x.geometry) x.geometry.dispose(); (Array.isArray(x.material) ? x.material : [x.material]).forEach(m => { if (m) { if (m.map) m.map.dispose(); m.dispose(); } }); }); if (o.parent) o.parent.remove(o); }
-  function killSheet(s) { moFree(s.g); }
-  function moDrop() { if (MO) { const m = MO; MO = null; realHide(m.t, false); [m.g, m.root].forEach(moFree); [m.sheet, ...(m.old || [])].forEach(s => s && killSheet(s)); } if (ui.veil) ui.veil.material.opacity = 0; }
-  function moClose(now) { if (!MO) return; if (now) moDrop(); else MO.out = 1; }
-  function moFrame(dt) {
-    if (!MO) { ui.veil.visible = false; return; } const m = MO, ez = (a, b, r) => a + (b - a) * Math.min(1, dt * r), n = m.t.subs.length;
-    /* закрывается так же, как открылось: этажи сходятся, город загорается */
-    if (m.out) { m.o = Math.max(0, m.o - dt / .6); m.a = m.o > .25 ? m.a : Math.max(0, m.a - dt * 3); if (m.a <= 0) return moDrop(); } else { m.a = Math.min(1, m.a + dt * 1.7); if (m.a > .3) m.o = Math.min(1, m.o + dt / 1.1); }
-    const o = soft(m.o), floor = m.f >= 0 && !m.out ? 1 : 0; m.k = clamp(m.k + (floor ? 1 : -1) * dt / .8, 0, 1); const k = soft(m.k), sel = m.lf == null ? n : m.lf, mv = FL && !m.out;
-    m.yaw = wrapA(-(m.f >= 0 ? m.op.yaw : m.vp.yaw) - Math.PI / 2 - P.base); ui.veil.visible = true; ui.veil.material.color.set(DARK ? '#0a0e13' : PAL().bg2); ui.veil.material.opacity = m.a * (DARK ? .8 : .78);
-    const hov = G.now && G.now.so, hd = G.now && G.now.docm, hp = G.now && G.now.pill;
-    for (const q of m.fl) { q.g.position.y = m.gap * q.j * o; const op = q.j > sel || q.roof && sel === q.j ? 1 - k : 1; q.g.visible = op > .01; q.h = ez(q.h, q.so && hov === q.so && m.k < .1 ? 1 : 0, 10); if (q.e) { q.e.visible = q.h > .05; q.e.material.opacity = q.h; } for (const x of q.ms) { x.opacity = op; x.depthWrite = op > .95; if (x.emissive) x.color.setScalar(1 + (DARK ? .4 : .45) * o * m.a);      /* раскрытый дом светлее остальных, как на карте */
-      if (x.emissive) x.emissive.setRGB(.1 * q.h, .085 * q.h, .05 * q.h); } }
-    /* подписи тем — слева, каждая у своего этажа */
-    m.tv = clamp(m.tv + (!m.out && !FL && m.f < 0 && m.k < .3 && m.o > .55 ? dt * 3 : -dt * 5), 0, 1); const show1 = m.tv;
-    m.tags.forEach((p, j) => { const q = m.fl[j]; p.visible = show1 > .01; p.material.opacity = show1; pinAt(p, TX - m.op.ang - 1.2, Math.atan((q.mid + m.gap * j * o - m.vp.y) / m.vp.D) / D2R, true, MD); const u = p.userData, b = u.p2; u.hv = ez(u.hv || 0, hov === u.so ? 1 : 0, 10); p.material.opacity = show1 * (1 - u.hv); p.visible = show1 * (1 - u.hv) > .01; b.visible = show1 * u.hv > .01; b.material.opacity = show1 * u.hv; pinAt(b, TX - m.op.ang - 1.2, u.y, true, MD * .998); });
-    m.head.visible = show1 > .01; m.head.material.opacity = show1; pinAt(m.head, 3, TOPP + 3.4 + m.head.userData.h / 2, false, MD);
-    for (const s of [m.sheet, ...(m.old || [])]) if (s) { s.t += s.out ? -dt * 4 - (s.t > .35 ? 9 : 0) : m.out ? -dt * 6 : m.k > .35 && (!FL || FL.t > FL.dur * .62) ? dt : 0; if (s.out && s.t > .35) s.t = .35; s.t = Math.max(s.out ? -1 : 0, Math.min(s.t, 9)); const e0 = soft(clamp(s.t / .45, 0, 1)); s.g.visible = e0 > .005; s.slab.scale.set(lerp(.45, 1, e0), 1, 1); s.all.forEach(x => { const u = x.userData; if (u.law != null) { const e = s.out ? e0 : soft(clamp((s.t - .12 - u.k * .035) / .4, 0, 1)), hv = hd === x; u.hv = ez(u.hv || 0, hv ? 1 : 0, 10); x.visible = e > .01; x.material.opacity = e; x.scale.setScalar((.6 + .4 * e) * (1 + .1 * u.hv)); u.e.visible = e > .97 && (u.hv > .05 || (law === u.law && cur && cur.s === 'law')); u.e.material.opacity = Math.max(u.hv, law === u.law ? 1 : 0); u.el.material.opacity = e * (LAW[u.law].risk === 3 ? .5 : .3); } else if (Array.isArray(x.material)) x.material.forEach(y => { y.opacity = e0; y.depthWrite = e0 > .95; }); else if (u.w) { x.material.opacity = e0; if (u.go) { u.hv = ez(u.hv || 0, hp === x ? 1 : 0, 10); x.scale.setScalar(MD * (1 + .06 * u.hv)); } } }); }
-    if (m.old) m.old = m.old.filter(s => s.t > 0 || (killSheet(s), false));
-    ui.lifting = !m.out && (m.a < .9 || m.o < .9 || mv || (floor ? m.k < .98 || m.sheet.t < .5 : m.k > .02)) ? 1 : 0;
-  }
-  /* куда смотрят. Промах прощаем: за тему считается вся полоса от подписи до стены */
-  function moLook() {
-    const y = -wrapA(H.yaw - MO.yaw) / D2R, p = H.pitch / D2R, none = { none: 1, wd: MO.vp.D };
-    if (MO.f < 0) {
-      let b = null; MO.tags.forEach(g => { const u = g.userData, d = Math.abs(p - u.y); if (y > u.x - u.w / 2 - 1 && y < TX + MO.op.ang + 1 && (!b || d < b.d)) b = { d, so: u.so }; }); const step2 = MO.tags.length > 1 ? Math.abs(MO.tags[1].userData.y - MO.tags[0].userData.y) / 2 + .2 : 8;
-      if (!b || b.d > Math.max(2, step2)) return none; const so = b.so; return { key: 'f:' + so.id, so, label: '', go: () => openFloor(so.tower, so.j), wd: MO.vp.D };
+  function setPlace(pl, now) {
+    if (samePlace(place, pl)) return; const was = place; place = pl; FL = null; pillsOff(); ui.box.visible = false;
+    const q = now || quick || !C.fly;
+    const go = () => { P.turn = 0; P.zoom = 1; nav(pl); if (q || pl.k === 'in') settle(); arrive(); };
+    if (now) { go(); return; }
+    if (pl.k === 'in') {
+      if (was && was.k === 'in' && was.t === pl.t) return fade(go, 4);                 /* соседний этаж того же здания */
+      /* в этаж — подлетаем к нему так же, как потом улетим обратно, и шторка открывает галерею */
+      if (!q && !CT.G.on && CT.S0.level === 'building' && CT.S0.b && CT.S0.b.min.id === pl.t.mk) { P.turn = 0; P.zoom = 1; CT.fly(floorView(pl.t, pl.f), 1500); FL = { pl, t: 0, then: () => fade(go, 4) }; return; }
+      return fade(go, 3);
     }
-    const wd = floorPose(MO.t, MO.f).D; none.wd = wd; let b = null; for (const m of MO.sheet.pills) { const u = m.userData; if (Math.abs(y - u.x) < u.w / 2 + .5 && Math.abs(p - u.y) < u.h / 2 + .8) return { key: 'p:' + u.id, pill: m, label: '', go: u.go, wd }; }
-    MO.docs.forEach(m => { const u = m.userData, dx = Math.abs(y - u.yw), dy = Math.abs(p - u.y); if (dx < u.aw / 2 + .6 && dy < u.ah / 2 + .6 && (!b || dx + dy < b.s)) b = { s: dx + dy, m, u }; });
-    if (!b) return none; const id = b.u.law, l = LAW[id]; return { key: 'l:' + id, law: id, docm: b.m, label: l.t, mute: b.u.full, sub: (l.issues || []).length ? l.issues[0].title : 'Замечаний нет', subc: COL.r[l.risk], go: () => openLaw(id), wd };
+    if (CT.G.on || q) return fade(() => { P.turn = 0; P.zoom = 1; nav(pl); if (q) { settle(); arrive(); } else FL = { pl, t: 0 }; }, 4);
+    P.turn = 0; P.zoom = 1; nav(pl); FL = { pl, t: 0 };
   }
-  /* день и ночь: город перекрашивается за мягким затемнением, человек остаётся на месте */
+  /* прилетели: подписи этажей у здания, номера листов, плашка с названием */
+  function arrive() {
+    FL = null; pillsOn();
+    /* плашка над галереей встаёт по высоте листов, когда галерея уже построена */
+    if (ui.main && ui.main.low && place && place.k === 'in') { pose(); ui.main.bot = plaqueBot({ hall: 1 }); ui.main.pitch = Math.atan(Math.tan(ui.main.bot) + ui.main.h / 2 / ui.main.d); put(ui.main); }
+    if (cur) sides();
+    G.calm = 2.5; G.off = null; G.offT = 0;
+  }
+  function flyFrame(dt) {
+    if (!FL) return; FL.t += dt;
+    if (!CT.flight && FL.t > .12) { const th = FL.then; FL = null; if (th) { FL = { pl: place, t: 0, wait: 1 }; th(); } else arrive(); }
+  }
+  function skipFlight() { if (!FL) return; if (FL.wait) return; settle(); flyFrame(1); }
+
+  /* ——— подписи этажей у раскрытого здания: как на сайте, столбиком справа ——— */
+  function pillsOff() { (ui.pills || []).forEach(p => { p.dead = true; if (ui.dying) ui.dying.push(p); }); ui.pills = []; }
+  function pillsOn() {
+    pillsOff(); if (!place || place.k !== 'house' || !ui.g) return;
+    pose(); const t = place.t, b = bldOf(t), v = new T.Vector3(), yp = [];
+    const dirOf = p => { v.copy(p).sub(new T.Vector3(P.x, P.y, P.z)).applyAxisAngle(YA, -P.base).normalize(); return { yaw: Math.atan2(-v.x, -v.z), pitch: Math.asin(clamp(v.y, -1, 1)) }; };
+    let right = 9;
+    t.subs.forEach((so, i) => {
+      const F = b.floors[i].F, y = b.fy(i) + b.fh / 2; let best = null;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const a = dirOf(b.g.localToWorld(new T.Vector3(F.x + sx * F.w / 2, y, F.z + sz * F.d / 2))); if (!best || a.yaw < best.yaw) best = a; }
+      right = Math.min(right, best.yaw); yp.push(dirOf(b.g.localToWorld(new T.Vector3(F.x, y, F.z))).pitch);
+    });
+    const d = 2.2, n = t.subs.length, ps = t.subs.map((so, i) => {
+      const ls = so.laws.map(id => LAW[id]), pr = ls.filter(l => l.risk > 0).length;
+      return panel({ w: 580, pad: 10, order: 1009, b: [{ k: 'line', t: so.name, s: 31, w: 600, max: 2 }, { k: 'line', t: `Этаж ${i + 1}. ${zak(ls.length)}, ${pr ? pr + ' ' + plural(pr, 'проблемный', 'проблемных', 'проблемных') : 'без замечаний'}`, s: 27, fit: 22, c: pr ? COL.r[3] : COL.sub, max: 1 }] }, 0, 0, d);
+    });
+    const half = ps[0].w / 2 / d, yaw = right - 2.5 * D2R - Math.atan(half);
+    /* снизу вверх, без наложений; если столбик выше поля зрения — сдвигаем вниз целиком */
+    const ang = p => Math.atan(p.h / d) + .7 * D2R; let top = -1e9;
+    ps.forEach((p, i) => { const want = yp[i]; p.pitch = Math.max(want, top + ang(p) / 2 + (i ? ang(ps[i - 1]) / 2 : 0)); top = p.pitch; });
+    /* столбик не заходит на плашку с названием здания */
+    const lim = (ui.main && ui.main.low && ui.main.bot != null ? ui.main.bot : 12 * D2R) - 2 * D2R - ang(ps[n - 1]) / 2, over = ps[n - 1].pitch - lim; if (over > 0) ps.forEach(p => { p.pitch -= over; });
+    ps.forEach((p, i) => { p.yaw = yaw; put(p); p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: 'f' + i, t: t.subs[i].name, f: i, go: () => openFloor(t, i), tip: '' } }]; p.pill = 1; });
+    ui.pills = ps;
+  }
+  /* ——— номера листов на этаже: те же, что в голосе («лист номер 5») ——— */
+  let NUMS = [];
+  function numbersOff() { NUMS.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); }); NUMS = []; }
+  function numbers() {
+    numbersOff(); if (!CT.G.on) return;
+    CT.G.sheets.forEach((s, i) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), tx = String(i + 1);
+      g.beginPath(); g.arc(64, 64, 60, 0, 6.2832); g.fillStyle = '#23272d'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#ffffff'; g.stroke();
+      g.font = font(tx.length > 1 ? 58 : 66, 700); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.fillText(tx, 64, tx.length > 1 ? 84 : 87);
+      const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+      const m = new T.Mesh(new T.CircleGeometry(.25, 40), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+      m.position.set(-1.72 / 2 + .06, 2.44 / 2 - .02, .04); m.renderOrder = 6; s.g.add(m); NUMS.push(m);
+    });
+  }
+  /* верх галереи — над ним ставим плашку с названием этажа */
+  const galTop = () => { const G = CT.G; let y = 0; G.sheets.forEach(s => { y = Math.max(y, s.y + 2.44 / 2); }); return Math.atan(y / (G.R + P.z - .4)); };
+
+  /* ——— день и ночь — та же кнопка, что на сайте ——— */
   function setDay(day) {
-    if (day !== DARK) return note(day ? 'Уже день' : 'Уже ночь'); if (FL || ui.lifting) return;
-    fade(() => {
-      const inn = MO && !MO.out ? { t: MO.t, f: MO.f } : null; moDrop(); [ui.g, ui.h, ui.w].forEach(g => scn.remove(g)); soften(false);
-      setTheme(day ? 'light' : 'dark'); papers.clear(); recolor(); rebuild(); WK.rebuild();
-      R = WK.parts(); scn = R.scn; [ui.g, ui.h, ui.w].forEach(g => scn.add(g)); soften(true); if (place) scn.fog.density = fogOf(place); if (inn) moOpen(inn.t, inn.f, true);
-      if (cur.s === 'eyes') show(cur, 'same'); note(day ? 'День' : 'Ночь');
-    }, 2);
+    if (day !== CT.dark) return note(day ? 'Уже день' : 'Уже вечер'); if (FL || ui.lifting) return;
+    fade(() => { CT.setTheme(!day, true); galBg(); if (cur.s === 'eyes') show(cur, 'same'); note(day ? 'День' : 'Вечер'); }, 2.5);
   }
 
-  function setPlace(pl, now) {
-    if (samePlace(place, pl)) return; const first = !place, f = pl.k === 'in' ? pl.f : -1; place = pl;
-    const same = opened(pl) && MO && MO.t === pl.t && !MO.out;
-    if (same && (!FL || FL.slide) && !fadeTo) { moAim(f); const pose = poseOf(pl); if (C.fly && !quick) return slideTo(pl, pose); FL = null; return fade(() => { stand(pose); arrive(place, H.yaw); }, 3.4); }
-    if (FL && !FL.slide && FL.pl.t && FL.pl.t === pl.t && opened(FL.pl) && opened(pl)) { if (MO && MO.t === pl.t && !MO.out) moAim(f); FL.pl = pl; FL.then = 1; return; }
-    FL = null; ui.lifting = 0; const pose = poseOf(pl), q = quick;
-    if (!now && !first && C.fly && !q) { moClose(); return flyTo(pl, pose); }
-    const go = () => { if (!(MO && opened(place) && MO.t === place.t)) moDrop(); stand(pose); arrive.now = q; arrive(place, H.yaw); }; if (now) return go();
-    fade(go, 3);
-  }
-  /* соседи: слева и справа от дома — следующий дом района, а на краю — соседний район */
-  const byAng = () => DIRS.slice().sort((a, b) => wrapA(a.ang) - wrapA(b.ang));
-  function nextDir(d, k) { const a = byAng(), i = a.indexOf(d); return a[(i + k + a.length) % a.length]; }
+  /* соседи: слева и справа — соседний квартал, здание или этаж */
+  const secC = d => { const l = CT.LAYOUT.lab[d.id]; return { x: l[0], z: l[1] }; };
+  const rxOf = c => c.x * Math.cos(P.base) - c.z * Math.sin(P.base);
+  const ring5 = () => DIRS.slice().sort((a, b) => { const p = secC(a), q = secC(b); return Math.atan2(p.x, p.z) - Math.atan2(q.x, q.z); });
+  function nextDir(d, k) { const a = ring5(), i = a.indexOf(d); return a[(i + k + a.length) % a.length]; }
   function neighbours() {
     if (!place) return []; let a;
-    if (place.k === 'dir') { const L = nextDir(place.d, -1), R2 = nextDir(place.d, 1); return [{ side: -1, d: L }, { side: 1, d: R2 }]; }
     if (place.k === 'in') return [place.f > 0 ? { side: -1, f: place.f - 1 } : null, place.f < place.t.subs.length - 1 ? { side: 1, f: place.f + 1 } : null].filter(Boolean);
-    if (place.k !== 'house') return [];
-    const t = place.t, d = t.dir, u = x => -x.x * d.sa + x.z * d.ca, ts = d.towers.slice().sort((x, y) => u(x) - u(y)), i = ts.indexOf(t);
-    a = [i > 0 ? { t: ts[i - 1] } : { d: nextDir(d, -1) }, i < ts.length - 1 ? { t: ts[i + 1] } : { d: nextDir(d, 1) }];
-    const y = housePose(t).yaw, rx = x => { const c = x.t || dirMid(x.d); return -(c.x - P.x) * Math.sin(y) + (c.z - P.z) * Math.cos(y); }; if (rx(a[0]) > rx(a[1])) a.reverse(); a[0].side = -1; a[1].side = 1; return a;
+    const cOf = x => x.t ? bldOf(x.t).g.position : secC(x.d);
+    if (place.k === 'dir') a = [{ d: nextDir(place.d, -1) }, { d: nextDir(place.d, 1) }];
+    else if (place.k === 'house' && !place.plain) {
+      const t = place.t, ts = t.dir.towers.slice().sort((x, y) => rxOf(bldOf(x).g.position) - rxOf(bldOf(y).g.position)), i = ts.indexOf(t);
+      a = [i > 0 ? { t: ts[i - 1] } : { d: nextDir(t.dir, -1) }, i < ts.length - 1 ? { t: ts[i + 1] } : { d: nextDir(t.dir, 1) }];
+      if (a[0].d && a[1].d && a[0].d === a[1].d) a.pop();
+    } else return [];
+    if (a.length > 1 && rxOf(cOf(a[0])) > rxOf(cOf(a[1]))) a.reverse(); a.forEach((x, i) => { x.side = i ? 1 : -1; }); return a;
   }
   const goNb = n => n.f != null ? openFloor(place.t, n.f) : n.t ? openHouse(n.t) : show({ s: 'dir', d: n.d });
   function sideGo(k) { const a = neighbours(); if (!a.length) { const t = G.now && G.now.t; return t ? openHouse(t) : show({ s: 'dir', d: DIRS[0] }); } goNb(a.find(x => x.side === k) || a[0]); }
   function sides() {
-    ui.side.forEach(kill); ui.side = []; if (!ui.main || ui.modal || FL || ui.lifting || !cur || cur.s !== 'dir') return;
-    neighbours().forEach(n => { const nm = n.f != null ? place.t.subs[n.f].name : n.t ? n.t.m.short : n.d.name, go = () => goNb(n), zs = (z => { while (z > 28 && (meas.font = font(z, 600), nm.split(/\s+/).some(x => meas.measureText(x).width > 310 - PAD * 2))) z--; return z; })(35), p = panel({ w: 310, pad: 16, order: 1009, b: [{ k: 'line', t: nm, s: zs, w: 600, max: 3 }, { k: 'line', t: n.f != null ? (n.side < 0 ? '▼ ниже' : 'выше ▲') : n.side < 0 ? (n.t ? '‹ дом' : '‹ район') : (n.t ? 'дом ›' : 'район ›'), s: 35, c: COL.sub }] }, ui.main.yaw - n.side * 25.5 * D2R, -13 * D2R, ui.main.d); p.pitch = Math.atan(Math.tan(-18.5 * D2R) + p.h / 2 / p.d); put(p);
-      p.off = -n.side * 25.5 * D2R; p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.f != null ? 'Соседняя подсфера' : n.t ? 'Перелететь к этому дому' : 'Перелететь в этот район' } }]; ui.side.push(p); });
+    ui.side.forEach(p => { p.dead = true; ui.dying.push(p); }); ui.side = []; if (!ui.main || !ui.main.low || ui.modal || FL || ui.lifting || !cur || !/^(dir|house|in)$/.test(cur.s)) return;
+    neighbours().forEach(n => {
+      const nm = n.f != null ? place.t.subs[n.f].name : n.t ? n.t.m.short : n.d.name, go = () => goNb(n), zs = (z => { while (z > 28 && (meas.font = font(z, 600), nm.split(/\s+/).some(x => meas.measureText(x).width > 310 - PAD * 2))) z--; return z; })(35);
+      const p = panel({ w: 310, pad: 16, order: 1009, b: [{ k: 'line', t: nm, s: zs, w: 600, max: 4 }, { k: 'line', t: n.f != null ? (n.side < 0 ? `▼ этаж ${n.f + 1}` : `этаж ${n.f + 1} ▲`) : n.side < 0 ? (n.t ? '‹ здание' : '‹ квартал') : (n.t ? 'здание ›' : 'квартал ›'), s: 33, c: COL.sub }] }, 0, 0, ui.main.d);
+      p.off = -n.side * (Math.atan(ui.main.w / 2 / ui.main.d) + Math.atan(p.w / 2 / p.d) + 3.5 * D2R); p.yaw = ui.main.yaw + p.off; p.pitch = Math.atan(Math.tan(ui.main.bot) + p.h / 2 / p.d); put(p);
+      p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.f != null ? 'Соседний этаж' : n.t ? 'Перелететь к этому зданию' : 'Перелететь в этот квартал' } }]; ui.side.push(p);
+    });
   }
-
   /* ═══ экраны ═══ */
   let hist = [], cur = null, list = null, law = null, fltDir = null;
   const cut = (t, n) => { const w = String(t).replace(/[«»"]/g, '').split(/\s+/); return w.slice(0, n).join(' ').replace(/[,;(\-–]+$/, '').replace(/\s+(и|в|на|о|об|с|по|от|для|или|за|к|из)$/i, ''); };
@@ -716,21 +619,22 @@ VR = (() => {
     }
     cur = s; const v = SCREENS[s.s](s) || {};
     const pl = s.s === 'city' || v.city ? { k: 'city' } : v.dir ? { k: 'dir', d: v.dir } : v.hall ? { k: 'in', t: v.hall, f: v.f } : s.s === 'law' || s.s === 'more' ? { k: 'in', t: v.place, f: LAW[s.id]._sub.j } : v.place ? (s.s === 'guide' ? { k: 'house', t: v.place, plain: 1 } : s.s !== 'house' && place && place.t === v.place && opened(place) ? null : { k: 'house', t: v.place }) : null;
+    if (s.s === 'filters' && how !== 'back' && how !== 'same') fltDir = place && place.k === 'dir' ? place.d.id : place && place.t ? place.t.dir.id : null;      /* фильтры открываются на той сфере, где вы стоите */
     stopTell(); if (pl) setPlace(pl, pl.k === 'city' && !place);
     if (ui.main) { ui.main.dead = true; ui.dying.push(ui.main); ui.main = null; } ui.side.forEach(p => { p.dead = true; ui.dying.push(p); }); ui.side = [];
     ui.modal = false;
     if (v.b) {
-      const hy = H.q ? H.yaw : 0, y = how === 'same' && ui.yaw != null ? ui.yaw : v.low && MO && !MO.out && opened(place) && MO.t === place.t && Math.abs(wrapA(hy - MO.yaw)) < 34 * D2R ? MO.yaw : hy; ui.yaw = y; ui.modal = !v.low;
-      ui.main = panel(v.low && s.s !== 'guide' ? { b: v.b, w: 680, pad: 20 } : { b: v.b }, y, (v.low ? -15.5 : 4) * D2R, NEARD[C.near]);
+      const hy = H.q ? H.yaw : 0, y = how === 'same' && ui.yaw != null ? ui.yaw : v.low ? 0 : hy; ui.yaw = y; ui.modal = !v.low;
+      ui.main = panel(v.low && s.s !== 'guide' ? { b: v.b, w: v.w || 680, pad: 20 } : { b: v.b }, y, (v.low ? 16 : 4) * D2R, NEARD[C.near]);
       if (v.low && s.s !== 'guide') { ui.main.d *= 1.1; put(ui.main); }            /* плашка района и дома — вспомогательная, поэтому меньше карточек */
       if (how === 'same') ui.main.a = .6;
       /* очень высокую карточку отодвигаем, чтобы не задирать голову: вся она помещается в 46° */
       const far = ui.main.h / 2 / Math.tan(23 * D2R); if (far > ui.main.d) { ui.main.d = far; put(ui.main); }
-      /* низкую плашку ставим по нижнему краю, чтобы она не заслоняла окна */
-      if (v.low) { ui.main.pitch = Math.atan(Math.tan(-18.5 * D2R) + ui.main.h / 2 / ui.main.d); put(ui.main); }
+      /* плашку с названием ставим над тем, что видно, — как заголовок сайта; она не заслоняет здания и листы */
+      if (v.low) { ui.main.bot = plaqueBot(v); ui.main.pitch = Math.atan(Math.tan(ui.main.bot) + ui.main.h / 2 / ui.main.d); put(ui.main); }
     }
     if (ui.main) ui.main.low = !!v.low;
-    caption(FL && FL.slide ? '' : FL ? (FL.pl.t ? FL.pl.t.m.short : FL.pl.d ? FL.pl.d.name : 'Главная') : v.cap || '', FL ? FL.dur : v.cap ? 6 : 0); sides();
+    caption(FL ? flyName(FL.pl) : v.cap || '', FL ? 1.6 : v.cap ? 6 : 0); sides();
     if (how !== 'same') { G.calm = 2.5; G.off = null; G.offT = 0; }
     drawMenu(); G.cool = how === 'same' ? .55 : 1; G.from = H.dir ? H.dir.clone() : null; G.key = null; G.hold = 0;
     /* при переходе — одна короткая фраза; законы, списки и кнопки молчат */
@@ -741,23 +645,38 @@ VR = (() => {
     if (!hist.length) { if (cur.s === 'city') return note('Вы на главной'); return show({ s: 'city' }, 'back'); }
     show(hist.pop(), 'back');
   }
+  const flyName = pl => pl.k === 'in' ? pl.t.subs[pl.f].name : pl.t ? pl.t.m.short : pl.d ? pl.d.name : 'Главная';
+  /* нижний край плашки: над кварталом и зданием — чуть выше взгляда, в галерее — над верхним рядом листов */
+  const plaqueBot = v => v.hall && CT.G.on && place && place.k === 'in' ? galTop() + 3 * D2R : (v.hall ? 21 : 12) * D2R;
   function home() { hist = []; cur = null; list = null; show({ s: 'city' }); hist = []; }
   const B = (id, t, go, o) => ({ id, t, go, ...(o || {}) });
   const bk = o => B('back', 'Назад', back, o);
 
   const FLT = {
-    bad: { n: 'Проблемные законы', f: l => l.risk >= 2 }, '3': { n: 'К проверке', f: l => l.risk === 3 }, '2': { n: 'С замечаниями', f: l => l.risk === 2 },
+    bad: { n: 'Проблемные законы', f: l => l.risk > 0 }, '3': { n: 'Требуют проверки', f: l => l.risk === 3 }, '2': { n: 'Есть замечания', f: l => l.risk === 2 }, '1': { n: 'Есть смежные акты', f: l => l.risk === 1 }, red: { n: 'Замечания и проверка', f: l => l.risk >= 2 },
     overlap: { n: 'Коллизии норм', f: l => (l.issues || []).some(i => i.kind === 'overlap') }, dup: { n: 'Дубли и похожие', f: l => (l.issues || []).some(i => i.kind === 'dup' || i.kind === 'template') },
-    old: { n: 'Заменены или утратили силу', f: l => (l.issues || []).some(i => /replaced|repealed/.test(i.kind)) || l.st === 'repealed' }, '0': { n: 'Без проблем', f: l => l.risk < 2 }, all: { n: 'Все законы', f: () => true },
+    old: { n: 'Заменены или утратили силу', f: l => (l.issues || []).some(i => /replaced|repealed/.test(i.kind)) || l.st === 'repealed' }, '0': { n: 'Без замечаний', f: l => l.risk === 0 }, all: { n: 'Все законы', f: () => true },
     once: { n: 'Разовые, уже сработали', f: l => (l.issues || []).some(i => i.kind === 'onetime') }, doubt: { n: 'Статус под вопросом', f: l => (l.issues || []).some(i => i.kind === 'probable') },
   };
   const inDir = (l, d) => !d || (l._sub && l._sub.tower.dir.id === d);
-  function filterList(f, m, d, q) {
-    const i = { act: 'filter', f, m, d: d || (m || q ? null : fltDir), q }; let r = pick3(i); V.q = i;
+  /* Связь держится: сфера → ведомство → подсфера → закон. Что открыто, в том и ищем, пока не сказано «везде» */
+  const subById = id => { for (const t of TOWERS) { const x = t.subs.find(z => z.id === id); if (x) return x; } return null; };
+  function scope() {
+    if (!cur || !place || cur.s === 'city') return {}; if (cur.s === 'list' && cur.l.sc) return cur.l.sc; if (cur.s === 'filters') return fltDir ? { d: fltDir } : {};
+    return law != null && /^(law|more)$/.test(cur.s) ? { so: LAW[law]._sub.id } : place.k === 'in' ? { so: place.t.subs[place.f].id } : place.k === 'house' ? { m: place.t.mk } : place.k === 'dir' ? { d: place.d.id } : {};
+  }
+  /* подняться до названного уровня: «все НПА этой сферы» можно сказать и стоя на этаже */
+  function scopeAt(lv) {
+    const z = scope(); if (!lv) return z; const so = z.so && subById(z.so), t = so ? so.tower : z.m ? TMAP[z.m] : null;
+    return lv === 'so' ? z : lv === 'm' ? (t ? { m: t.mk } : z) : t ? { d: t.dir.id } : z;
+  }
+  const scoped = i => i.m || i.d || i.so || i.q || i.wide ? i : { ...i, ...scopeAt(i.lv) };
+  function filterList(f, m, d, q, so) {
+    const i = { act: 'filter', f, m, d: d || (m || q || so || cur.s !== 'filters' ? null : fltDir), q, so }; let r = pick3(i); V.q = i;
     if (!r.ids.length && f === '3') { i.f = f = 'bad'; r = pick3(i); }
     const t = (FLT[f] || FLT.all).n + (r.where ? ' · ' + r.where : '');
     if (!r.ids.length) { const all = q ? pick3({ ...i, f: 'all' }) : null; if (all && all.ids.length) { openList(all.ids, `По теме ${all.where} таких нет`, false); list.note = 'Показываю все'; return show(cur, 'same'); } return note(`${t}: ничего нет`); }
-    openList(r.ids, t, f !== 'all');
+    openList(r.ids, t, f !== 'all'); list.sc = { m: i.m || undefined, d: i.d || undefined, so: i.so || undefined }; if (!i.m && !i.d && !i.so) list.sc = null;
   }
   function openList(ids, title, pre) { list = { ids, title, pre, i: -1 }; show({ s: 'list', l: list, p: 0 }); }
   /* ═══ смысл: что это, почему и что с этим делать ═══ */
@@ -774,11 +693,11 @@ VR = (() => {
   };
   const WHYN = { old: 'заменены или утратили силу', dup: 'похожи на другие или записаны дважды', overlap: 'пересекаются с другими', once: 'разовые, уже сработали', doubt: 'неясно, действуют ли' };
   const GL = {
-    city: ['Зачем этот город', 'Это 348 законов Казахстана. Дом — ведомство, окно — закон. Красные окна сразу показывают, где законы устарели или повторяются.'],
-    red: ['Красное окно', 'Закон заменён, утратил силу, записан дважды или его срок вышел. Его пора проверить.', 'Показать такие', () => filterList('3')],
-    orange: ['Жёлтое окно', 'К закону есть замечание: он похож на другой, пересекается с ним или неясно, действует ли.', 'Показать такие', () => filterList('2')],
-    white: ['Обычное окно', 'По названию замечаний нет. Сам текст закона ещё не проверялся.', 'Показать такие', () => filterList('0')],
-    window: ['Окно — это закон', 'Красное — пора проверить. Жёлтое — есть замечание. Светлое — замечаний нет. Посмотрите на окно, и закон откроется.'],
+    city: ['Зачем этот город', 'Это 348 законов Казахстана. Здание — ведомство, этаж — подсфера, окно и лист — закон. Красные окна сразу показывают, где законы устарели или повторяются.'],
+    red: ['Красное окно', 'К закону есть замечания или его пора проверить: заменён, утратил силу, записан дважды, срок вышел.', 'Показать такие', () => filterList('red')],
+    orange: ['Оранжевое окно', 'У закона есть смежные акты: законы на близкую тему, которые лучше читать вместе.', 'Показать такие', () => filterList('1')],
+    white: ['Светлое окно', 'По названию замечаний нет. Сам текст закона ещё не проверялся.', 'Показать такие', () => filterList('0')],
+    window: ['Окно — это закон', 'Красное — замечания или проверка. Оранжевое — смежные акты. Светлое — замечаний нет. На этаже законы лежат листами.'],
     pre: ['Почему «предварительно»', 'Выводы сделал ИИ по названиям законов, без текста. Точный статус нужно сверить в «Әділет».'],
     source: ['Откуда данные', '348 названий из открытого перечня «Әділет». Связи и замечания нашёл ИИ, их нужно проверять.'],
     coll: ['Что такое коллизия', PLAIN.overlap, 'Показать коллизии', () => filterList('overlap')],
@@ -787,54 +706,54 @@ VR = (() => {
     repealed: ['Утратил силу', PLAIN.repealed, 'Показать такие', () => filterList('old')],
     related: ['Смежный закон', PLAIN.related], onetime: ['Разовый закон', PLAIN.onetime, 'Показать такие', () => filterList('once')],
     probable: ['Статус под вопросом', PLAIN.probable, 'Показать такие', () => filterList('doubt')],
-    out: ['Вне министерств', 'Президент, Парламент, суды, прокуратура, КНБ, Нацбанк. Они не министерства, поэтому собраны в отдельный дом.', 'Открыть дом', () => openHouse(TMAP.GOS)],
-    number: ['Цифра над домом', 'Красная — сколько законов пора проверить. Жёлтая — сколько с замечаниями. Галочка — замечаний нет.'],
+    out: ['Вне министерств', 'Президент, Парламент, суды, прокуратура, КНБ, Нацбанк. Они не министерства, поэтому собраны в отдельное здание.', 'Открыть здание', () => openHouse(TMAP.GOS)],
+    number: ['Табличка у здания', 'Шильдик с кодом ведомства, как на сайте. Посмотрите на здание — внизу появится, сколько в нём законов и сколько проблемных.'],
     ring: ['Кружок', 'Пока вы держите взгляд, кружок заполняется. Заполнился — открылось. Отвели взгляд — отменилось.'],
-    height: ['Высота дома', 'Чем больше законов у ведомства, тем выше дом.', 'Самые большие', () => run({ act: 'rank', obj: 'min', by: 'n', ord: 'max' })],
+    height: ['Этажи здания', 'Сколько у ведомства подсфер, столько у здания этажей.', 'Больше всего законов', () => run({ act: 'rank', obj: 'min', by: 'n', ord: 'max' })],
     floor: ['Этажи', 'Каждый этаж — подсфера ведомства. Например, у МВД свои этажи у полиции и у миграции. Посмотрите на этаж, и его законы встанут листами.'],
-    road: ['Цветные дороги', 'Дорога — это сфера: экономика, социальная сфера, инфраструктура, безопасность, государство и право.'],
-    house: ['Дом — это ведомство', 'Чем выше дом, тем больше у ведомства законов. Посмотрите на дом, и он откроется.'],
-    dir: ['Район — это сфера', 'Город разделён на пять сфер. В каждом районе стоят дома ведомств этой сферы.'],
+    road: ['Цвет квартала', 'Цвет — это сфера: экономика, социальная сфера, инфраструктура, безопасность, государство и право.'],
+    house: ['Здание — это ведомство', 'Посмотрите на здание — оно раскроется по этажам, как на сайте. Этаж — подсфера.'],
+    dir: ['Квартал — это сфера', 'Город разделён на пять кварталов. В каждом стоят здания ведомств этой сферы.'],
   };
   const lawsOf = t => t.subs.flatMap(x => x.laws), num = (ids, f) => ids.filter(id => FLT[f].f(LAW[id])).length;
-  const bar3 = (ids, sm) => { const a = num(ids, '3'), b = num(ids, '2'); return { k: 'bar', v: [a, b, ids.length - a - b], sm }; };
-  const say3 = ids => { const a = num(ids, '3'), b = num(ids, '2'); return a ? `К проверке ${a}` : b ? `С замечаниями ${b}` : `Без проблем ${ids.length}`; };
+  const bar3 = (ids, sm) => { const a = num(ids, 'red'), b = num(ids, '1'); return { k: 'bar', v: [a, b, ids.length - a - b], sm }; };
+  const say3 = ids => { const p = num(ids, 'bad'); return p ? `Проблемных ${p}` : `Без замечаний ${ids.length}`; };
   const card = a => show({ s: 'ans', a });
   const ALLIDS = () => LAW.filter(l => l._sub).map(l => l.id);
 
   function rank(i) {
-    V.q = i; const max = i.ord !== 'min', f = i.f, B1 = (x) => ({ r3: num(x.ids, '3'), r2: num(x.ids, '2'), n: x.ids.length });
+    V.q = i; const max = i.ord !== 'min', f = i.f, B1 = (x) => ({ r3: num(x.ids, 'red'), r2: num(x.ids, '1'), n: x.ids.length });
     if (i.obj === 'law') {
-      const sc = id => LAW[id].risk * 10 + (LAW[id].issues || []).length, ids = ALLIDS().filter(id => (!i.m || LAW[id].m === i.m) && (!i.d || LAW[id]._sub.tower.dir.id === i.d)).filter(id => max ? LAW[id].risk >= 2 : LAW[id].risk < 2).sort((a, b) => max ? sc(b) - sc(a) : a - b);
-      const w = i.m ? MIN[i.m].short : i.d ? DIRS.find(d => d.id === i.d).name : '';
-      if (!ids.length) return note((w ? w + ': ' : '') + (max ? 'замечаний нет' : 'законов без проблем нет')); return openList(ids, (max ? 'Самые проблемные законы' : 'Законы без проблем') + (w ? ' · ' + w : ''), true);
+      const sc = id => LAW[id].risk * 10 + (LAW[id].issues || []).length, ids = ALLIDS().filter(id => (!i.m || LAW[id].m === i.m) && (!i.d || LAW[id]._sub.tower.dir.id === i.d) && (!i.so || LAW[id]._sub.id === i.so)).filter(id => max ? LAW[id].risk > 0 : LAW[id].risk === 0).sort((a, b) => max ? sc(b) - sc(a) : a - b);
+      const w = i.so ? subById(i.so).name : i.m ? TMAP[i.m].m.short : i.d ? DIRS.find(d => d.id === i.d).name : '';
+      if (!ids.length) return note((w ? w + ': ' : '') + (max ? 'замечаний нет' : 'законов без замечаний нет')); return openList(ids, (max ? 'Самые проблемные законы' : 'Законы без замечаний') + (w ? ' · ' + w : ''), true);
     }
     let a = (i.obj === 'dir' ? DIRS.map(d => ({ nm: d.name, ids: d.towers.flatMap(lawsOf), go: () => show({ s: 'dir', d }) })) : TOWERS.filter(t => !i.d || t.dir.id === i.d).map(t => ({ nm: t.m.short, ids: lawsOf(t), go: () => openHouse(t) }))).map(x => ({ ...x, ...B1(x), fv: f ? num(x.ids, f) : 0 }));
-    const val = x => i.by === 'n' ? [x.n_] : i.by === 'f' ? [x.fv] : i.by === 'share' ? [x.r3 / x.ids.length, x.r3] : [x.r3, x.r2]; a.forEach(x => { x.n_ = x.ids.length; });
+    const val = x => i.by === 'n' ? [x.n_] : i.by === 'f' ? [x.fv] : i.by === 'share' ? [(x.r3 + x.r2) / x.ids.length, x.r3] : [x.r3 + x.r2, x.r3]; a.forEach(x => { x.n_ = x.ids.length; });
     a.sort((x, y) => { const p = val(x), q = val(y); for (let k = 0; k < p.length; k++) if (p[k] !== q[k]) return (q[k] - p[k]) * (max ? 1 : -1); return y.n_ - x.n_; });
-    const clean = a.filter(x => !x.r3 && !x.r2).length, pct = x => Math.round(x.r3 / x.ids.length * 100);
-    const vt = x => i.by === 'n' ? zak(x.n_) : i.by === 'f' ? `${x.fv} из ${x.n_}` : i.by === 'share' ? pct(x) + '%' : x.r3 ? `${x.r3} из ${x.n_}` : x.r2 ? `замечаний ${x.r2}` : 'замечаний нет';
+    const clean = a.filter(x => !x.r3 && !x.r2).length, pct = x => Math.round((x.r3 + x.r2) / x.ids.length * 100);
+    const vt = x => i.by === 'n' ? zak(x.n_) : i.by === 'f' ? `${x.fv} из ${x.n_}` : i.by === 'share' ? pct(x) + '%' : x.r3 + x.r2 ? `проблемных ${x.r3 + x.r2} из ${x.n_}` : 'замечаний нет';
     const T1 = i.by === 'n' ? (max ? 'Больше всего законов' : 'Меньше всего законов') : i.by === 'f' ? (max ? 'Больше всего: ' : 'Меньше всего: ') + FLT[f].n.toLowerCase() : i.by === 'share' ? (max ? 'Самая большая доля проблем' : 'Самая малая доля проблем') : max ? 'Больше всего проблем' : 'Меньше всего проблем';
-    const ln = i.by === 'bad' ? (max ? 'Сколько законов пора проверить' : clean > 1 ? `Без замечаний: ${clean}` : 'Сколько законов пора проверить') : i.by === 'share' ? 'Какую часть законов пора проверить' : null;
-    card({ title: T1, lines: ln ? [ln] : [], rows: a.slice(0, 4).map(x => ({ t: `${x.nm} · ${vt(x)}`, r: i.by === 'n' ? null : x.r3 ? 3 : x.r2 ? 2 : 0, go: x.go })), btns: [B('inv', 'Наоборот', () => rank({ ...i, ord: max ? 'min' : 'max' }), { tip: 'Показать другой конец списка' })], say: `${T1}: ${a[0].nm}, ${vt(a[0])}` });
+    const ln = i.by === 'bad' ? (max ? 'Сколько проблемных законов' : clean > 1 ? `Без замечаний: ${clean}` : 'Сколько проблемных законов') : i.by === 'share' ? 'Какая часть законов проблемная' : null;
+    card({ title: T1, lines: ln ? [ln] : [], rows: a.slice(0, 4).map(x => ({ t: `${x.nm} · ${vt(x)}`, r: i.by === 'n' ? null : x.r3 ? 3 : x.r2 ? 1 : 0, go: x.go })), btns: [B('inv', 'Наоборот', () => rank({ ...i, ord: max ? 'min' : 'max' }), { tip: 'Показать другой конец списка' })], say: `${T1}: ${a[0].nm}, ${vt(a[0])}` });
     if (max && i.by === 'bad' && i.obj !== 'dir') V.top = TOWERS.find(t => t.m.short === a[0].nm);
   }
   function countQ(i) {
-    V.q = i; if (i.obj === 'min') return card({ title: `${TOWERS.length} ${plural(TOWERS.length, 'дом', 'дома', 'домов')}`, lines: ['21 министерство и один дом для Президента, Парламента, судов и других органов.'], btns: [B('mins', 'Показать', () => show({ s: 'mins', p: 0 }))], say: `${TOWERS.length} ${plural(TOWERS.length, 'дом', 'дома', 'домов')}. 21 министерство и один дом для Президента, Парламента, судов и других органов` });
-    if (i.obj === 'dir') return card({ title: `${DIRS.length} сфер`, lines: [DIRS.map(d => d.name).join(', ') + '.'], say: `${DIRS.length} сфер` });
-    const r = pick3(i), w = r.where; card({ title: zak(r.ids.length), lines: [FLT[i.f].n + (w ? ' · ' + w : '')], bar: i.f === 'all' && r.ids.length ? bar3(r.ids) : null, btns: r.ids.length ? [B('go', 'Показать', () => filterList(i.f, i.m, i.d, i.q), { pri: 1 })] : [], say: `${zak(r.ids.length)}. ${FLT[i.f].n}${w ? ', ' + w : ''}` });
+    V.q = i; if (i.obj === 'min') return card({ title: `${TOWERS.length} ${plural(TOWERS.length, 'здание', 'здания', 'зданий')}`, lines: ['21 министерство и одно здание для Президента, Парламента, судов и других органов.'], btns: [B('mins', 'Показать', () => show({ s: 'mins', p: 0 }))], say: `${TOWERS.length} ${plural(TOWERS.length, 'здание', 'здания', 'зданий')}. 21 министерство и одно здание для Президента, Парламента, судов и других органов` });
+    if (i.obj === 'dir') return card({ title: `${DIRS.length} кварталов`, lines: [DIRS.map(d => d.name).join(', ') + '.'], say: `${DIRS.length} кварталов` });
+    const r = pick3(i), w = r.where; card({ title: zak(r.ids.length), lines: [FLT[i.f].n + (w ? ' · ' + w : '')], bar: i.f === 'all' && r.ids.length ? bar3(r.ids) : null, btns: r.ids.length ? [B('go', 'Показать', () => filterList(i.f, i.m, i.d, i.q, i.so), { pri: 1 })] : [], say: `${zak(r.ids.length)}. ${FLT[i.f].n}${w ? ', ' + w : ''}` });
   }
   /* законы по состоянию, ведомству, сфере и теме — в любом сочетании */
   function pick3(i) {
-    const F = FLT[i.f] || FLT.all; let ids = ALLIDS().filter(id => F.f(LAW[id]) && (!i.m || LAW[id].m === i.m) && (!i.d || LAW[id]._sub.tower.dir.id === i.d)), w = [];
+    const F = FLT[i.f] || FLT.all; let ids = ALLIDS().filter(id => F.f(LAW[id]) && (!i.m || LAW[id].m === i.m) && (!i.d || LAW[id]._sub.tower.dir.id === i.d) && (!i.so || LAW[id]._sub.id === i.so)), w = [];
     if (i.q) { const s = VRVoice.search(LAW, i.q).map(x => x.id); ids = s.filter(id => ids.includes(id)); w.push('«' + cut(i.q, 4) + '»'); }
-    else if (i.f === 'bad' || i.f === '3') ids.sort((a, b) => LAW[b].risk - LAW[a].risk || a - b);
-    if (i.m) w.push(MIN[i.m].short); if (i.d) w.push(DIRS.find(d => d.id === i.d).name); return { ids, where: w.join(' · ') };
+    else if (i.f === 'bad' || i.f === '3' || i.f === 'red') ids.sort((a, b) => LAW[b].risk - LAW[a].risk || a - b);
+    if (i.m) w.push(TMAP[i.m].m.short); if (i.d) w.push(DIRS.find(d => d.id === i.d).name); if (i.so) w.push(subById(i.so).name); return { ids, where: w.join(' · ') };
   }
   function compare(ids) {
     const ts = ids.map(k => TMAP[k]).filter(Boolean); if (ts.length < 2) return note('Назовите два ведомства: «сравни Минюст и МВД»');
-    const r = ts.map(t => ({ t, ids: lawsOf(t), a: t.risky, b: t.warn })).sort((x, y) => y.a - x.a || y.b - x.b), eq = r[0].a === r[1].a && r[0].b === r[1].b, T1 = eq ? 'Проблем поровну' : `Проблем больше: ${r[0].t.m.short}`;
-    card({ title: T1, blocks: r.flatMap(x => [{ k: 'line', t: `${x.t.m.short} · ${zak(x.ids.length)}`, w: 600, max: 1 }, bar3(x.ids), { k: 'gap', h: 14 }]), btns: r.slice(0, 2).map((x, k) => B('c' + k, x.t.abbr, () => openHouse(x.t))), say: T1 });
+    const r = ts.map(t => ({ t, ids: lawsOf(t), a: probT(t), b: t.risky })).sort((x, y) => y.a - x.a || y.b - x.b), eq = r[0].a === r[1].a && r[0].b === r[1].b, T1 = eq ? 'Проблем поровну' : `Проблем больше: ${r[0].t.m.short}`;
+    card({ title: T1, blocks: r.flatMap(x => [{ k: 'line', t: `${x.t.m.short} · ${zak(x.ids.length)}`, w: 600, max: 1 }, bar3(x.ids), { k: 'gap', h: 14 }]), btns: r.slice(0, 2).map((x, k) => B('c' + k, x.t.m.short, () => openHouse(x.t))), say: T1 });
   }
   function reasons(ids) { return ['old', 'dup', 'overlap', 'once', 'doubt'].map(f => ({ f, n: num(ids, f) })).filter(x => x.n).sort((a, b) => b.n - a.n); }
   function topSucc(ids) { const c = {}; ids.forEach(id => { const s = LAW[id].succ; if (s) c[s] = (c[s] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0] || null; }
@@ -844,41 +763,42 @@ VR = (() => {
     const ln = `Главная причина: ${WHYN[rs[0].f]} — ${rs[0].n} из ${ids.length}.`;
     card({ place: t, kick: t.m.short, title: 'Откуда здесь проблемы', lines: [ln, sc && sc[1] > 2 ? `«${sc[0]}» один заменил сразу ${sc[1]}.` : null], rows: rs.slice(0, 3).map(x => ({ t: `${FLT[x.f].n} · ${x.n}`, one: 1, go: () => filterList(x.f, t.mk) })), say: ln.replace(/ —/, ',') });
   }
-  function first(m) {
-    const ids = m ? lawsOf(TMAP[m]) : ALLIDS(), A = [['old', 'Убрать заменённые'], ['dup', 'Объединить похожие'], ['once', 'Убрать разовые'], ['overlap', 'Развести коллизии'], ['doubt', 'Уточнить статус']].map(([f, t]) => ({ f, t, n: num(ids, f) })).filter(x => x.n);
+  function first(m, d, so) {
+    const ids = pick3({ f: 'all', m, d, so }).ids, A = [['old', 'Убрать заменённые'], ['dup', 'Объединить похожие'], ['once', 'Убрать разовые'], ['overlap', 'Развести коллизии'], ['doubt', 'Уточнить статус']].map(([f, t]) => ({ f, t, n: num(ids, f) })).filter(x => x.n);
     if (!A.length) return note('Здесь исправлять нечего: замечаний нет'); A.sort((a, b) => (b.f === 'old') - (a.f === 'old') || b.n - a.n);
-    card({ kick: m ? MIN[m].short : 'Что делать с проблемами', title: 'С чего начать', lines: ['Сначала самое простое и массовое. Выберите шаг:'], rows: A.slice(0, 4).map(x => ({ t: `${x.t} · ${x.n}`, one: 1, go: () => filterList(x.f, m) })), say: `С чего начать. ${A[0].t}, ${A[0].n}` });
+    card({ kick: so ? subById(so).name : m ? TMAP[m].m.short : d ? DIRS.find(x => x.id === d).name : 'Что делать с проблемами', title: 'С чего начать', lines: ['Сначала самое простое и массовое. Выберите шаг:'], rows: A.slice(0, 4).map(x => ({ t: `${x.t} · ${x.n}`, one: 1, go: () => filterList(x.f, m, d, '', so) })), say: `С чего начать. ${A[0].t}, ${A[0].n}` });
   }
   function summary() {
-    const ids = ALLIDS(), top = TOWERS.slice().sort((a, b) => b.risky - a.risky)[0], clean = TOWERS.filter(t => !t.risky && !t.warn).length;
-    card({ title: 'Общая картина', blocks: [{ k: 'line', t: zak(ids.length) + ', ' + TOWERS.length + ' дома', w: 600 }, { k: 'gap', h: 6 }, bar3(ids), { k: 'gap', h: 14 }, { k: 'line', t: `Больше всего проблем: ${top.m.short}, ${top.risky} из ${top.n}.`, max: 2 }, { k: 'line', t: `Замечаний нет совсем у ${clean} ведомств.`, max: 2 }], btns: [B('bad', 'Где проблемы', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'max' }))], say: `Общая картина. ${zak(ids.length)}. К проверке ${num(ids, '3')}. Больше всего проблем: ${top.m.short}` });
+    const ids = ALLIDS(), top = TOWERS.slice().sort((a, b) => probT(b) - probT(a))[0], clean = TOWERS.filter(t => !t.risky && !t.warn).length;
+    card({ title: 'Общая картина', blocks: [{ k: 'line', t: zak(ids.length) + ', ' + TOWERS.length + ' здания', w: 600 }, { k: 'gap', h: 6 }, bar3(ids), { k: 'gap', h: 14 }, { k: 'line', t: `Больше всего проблемных: ${top.m.short}, ${probT(top)} из ${top.n}.`, max: 2 }, { k: 'line', t: `Замечаний нет совсем у ${clean} ведомств.`, max: 2 }], btns: [B('bad', 'Где проблемы', () => rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'max' }))], say: `Общая картина. ${zak(ids.length)}. Проблемных ${num(ids, 'bad')}. Больше всего: ${top.m.short}` });
   }
   function gloss(k) { const g = GL[k] || GL.city; card({ kick: 'Что это значит', title: g[0], lines: [g[1]], big: 1, btns: g[2] ? [B('go', g[2], g[3])] : [], say: g[0] + '. ' + g[1].split(/(?<=\.)\s/).slice(0, 2).join(' ') }); }
-  const dirCount = d => `${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')}, ${zak(d.n)}`;
-  const IDEAS = [['Где больше всего проблем?', 'Где порядок?', 'У кого больше всего законов?', 'Какая общая картина?', 'Найди коллизии'], ['Что значит красное окно?', 'Почему «предварительно»?', 'Самая проблемная сфера', 'Сравни Минфин и Минюст', 'Найди про пенсии']];
+  const dirCount = d => `${vedN(d.towers.length)}, ${zak(d.n)}, ${probW(d.towers.reduce((a, t) => a + probT(t), 0))}`;
+  const IDEAS = [['Где больше всего проблем?', 'Где порядок?', 'У кого больше всего законов?', 'Какая общая картина?', 'Найди коллизии'], ['Что значит красное окно?', 'Почему «предварительно»?', 'Самый проблемный квартал', 'Сравни Минфин и Минюст', 'Найди про пенсии']];
   /* экскурсия: шесть остановок, на каждой — одна мысль */
   function guideStep(n) {
-    const ids = ALLIDS(), top = TOWERS.slice().sort((a, b) => b.risky - a.risky)[0], tl = lawsOf(top), sc = topSucc(tl), ok = TOWERS.filter(t => !t.risky && !t.warn).sort((a, b) => b.n - a.n)[0], ex = sc && tl.find(id => LAW[id].succ === sc[0] && LAW[id].t.length < 70), ov = num(ids, 'overlap');
+    const ids = ALLIDS(), top = TOWERS.slice().sort((a, b) => probT(b) - probT(a))[0], tl = lawsOf(top), sc = topSucc(tl), ok = TOWERS.filter(t => !t.risky && !t.warn).sort((a, b) => b.n - a.n)[0], ex = sc && tl.find(id => LAW[id].succ === sc[0] && LAW[id].t.length < 70), ov = num(ids, 'overlap');
     return [
-      { p: null, t: 'Весь город', l: `Здесь ${zak(ids.length)}. Дом — ведомство, окно — закон. Пора проверить ${num(ids, '3')}.` },
-      { p: top, t: 'Самый проблемный дом', l: `${top.m.short}: пора проверить ${top.risky} из ${top.n}. Красных окон здесь больше всего.` },
+      { p: null, t: 'Весь город', l: `Здесь ${zak(ids.length)}. Здание — ведомство, этаж — подсфера, лист — закон. Проблемных ${num(ids, 'bad')}.` },
+      { p: top, t: 'Самое проблемное здание', l: `${top.m.short}: проблемных ${probT(top)} из ${top.n}. Красных окон здесь больше всего.` },
       { p: top, t: 'Почему так вышло', l: sc ? `«${sc[0]}» заменил ${sc[1]} законов, а старые остались в перечне.` : 'Законы заменили новыми, а старые остались в перечне.', b: ex != null ? ['Пример', () => openLaw(ex)] : null },
       { p: null, t: 'Чем это плохо', l: `Старый закон могут применить по ошибке. А ещё ${ov} законов пересекаются с другими, и непонятно, какому следовать.`, b: ['Коллизии', () => filterList('overlap')] },
       { p: ok, t: 'А здесь порядок', l: `${ok.m.short}: ${zak(ok.n)}, замечаний нет.` },
-      { p: null, t: 'Конец экскурсии', l: 'Это всё главное. Теперь выберите любой дом или район.', end: 1 },
+      { p: null, t: 'Конец экскурсии', l: 'Это всё главное. Теперь выберите любое здание или квартал.', end: 1 },
     ][n];
   }
   const PER = 4;
 
   const SCREENS = {
-    city: () => { law = null; list = null; return {}; },
-    dir: s => { const d = s.d, ids = d.towers.flatMap(lawsOf); law = null; return { low: true, dir: d, b: [{ k: 'line', t: d.name, s: 41, w: 600, max: 1, fit: 35 }, { k: 'line', t: dirCount(d), s: 35, c: COL.sub, max: 1 }] }; },
+    city: () => { law = null; list = null; return { low: true, w: 900, b: [{ k: 'line', t: 'Город законов Казахстана', s: 42, w: 600, max: 1 }, { k: 'line', t: `${zak(ALLIDS().length)}. Вердикты — анализ ИИ`, s: 32, c: COL.sub, max: 1 }, bar3(ALLIDS())] }; },
+    /* плашки — те же заголовки, что у сайта над городом */
+    dir: s => { const d = s.d; law = null; return { low: true, dir: d, b: [{ k: 'line', t: d.name, s: 41, w: 600, max: 1, fit: 35 }, { k: 'line', t: dirCount(d), s: 33, c: COL.sub, max: 1, fit: 28 }] }; },
     house: s => {
-      const t = s.t, all = lawsOf(t), bad = all.filter(id => LAW[id].risk >= 2).sort((a, b) => LAW[b].risk - LAW[a].risk); law = null;
+      const t = s.t, all = lawsOf(t); law = null;
       if (!list || list.t !== t) list = { ids: all, title: t.m.short, i: -1, t };
-      return { place: t };
+      return { place: t, low: true, w: 820, b: [{ k: 'line', t: t.m.name, s: 38, w: 600, max: 2 }, { k: 'line', t: `${zak(t.n)}, ${flN(t.subs.length)}, ${probW(probT(t))}`, s: 33, c: COL.sub, max: 1, fit: 28 }] };
     },
-    in: s => { const t = s.t, so = t.subs[s.f]; law = null; list = { ids: so.laws, title: so.name, i: -1, t }; return { hall: t, f: s.f }; },
+    in: s => { const t = s.t, so = t.subs[s.f], pr = so.risky + so.warn; law = null; list = { ids: so.laws, title: so.name, i: -1, t }; return { hall: t, f: s.f, low: true, w: 760, b: [{ k: 'line', t: t.m.short, s: 30, c: COL.sub, max: 1 }, { k: 'line', t: so.name, s: 40, w: 600, max: 2 }, { k: 'line', t: `Этаж ${s.f + 1} из ${t.subs.length}. ${zak(so.n)}, ${probW(pr)}`, s: 32, c: pr ? COL.r[3] : COL.sub, max: 1, fit: 27 }] }; },
     ans: s => { const a = s.a; law = a.keep ? law : null; if (a.rows) list = null;
       return { place: a.place, b: [a.kick ? { k: 'kick', t: a.kick } : null, { k: 'title', t: a.title, max: 3, s: 56 }, ...(a.lines || []).filter(Boolean).map(t => ({ k: 'line', t, s: a.big ? 46 : 42, max: 6 })), a.bar || null, ...(a.blocks || []), { k: 'gap', h: 14 }, ...(a.rows || []).map((x, i) => ({ k: 'row', one: 1, id: 'r' + i, t: x.t, r: x.r, go: x.go })), { k: 'btns', l: [...(a.btns || []), bk()] }], say: a.say }; },
     guide: s => { const g = guideStep(s.i), last = s.i === 5; law = null;
@@ -887,42 +807,48 @@ VR = (() => {
     list: s => {
       const L = s.l, n = L.ids.length, pages = Math.ceil(n / PER), p = s.p = clamp(s.p, 0, pages - 1); list = L; law = null;
       const b = [{ k: 'title', t: L.title, max: 2, s: 52 }, { k: 'line', t: `${zak(n)}${L.pre ? ', предварительно' : ''}${L.part ? ', похожие' : ''}${L.note ? '. ' + L.note : ''}`, c: COL.sub, max: 1, s: 40 }, { k: 'gap', h: 12 }];
-      L.ids.slice(p * PER, p * PER + PER).forEach(id => b.push({ k: 'row', id: 'l' + id, t: LAW[id].t, r: LAW[id].risk, go: () => openLaw(id) }));
+      L.ids.slice(p * PER, p * PER + PER).forEach((id, k) => b.push({ k: 'row', id: 'l' + id, t: `${p * PER + k + 1}. ${LAW[id].t}`, r: LAW[id].risk, go: () => openLaw(id) }));
       b.push({ k: 'btns', l: [pages > 1 ? B('pp', 'Раньше', () => turn(-1), { off: !p, rep: 1 }) : null, pages > 1 ? B('pn', `Ещё  ${p + 1}/${pages}`, () => turn(1), { off: p >= pages - 1, rep: 1 }) : null, bk()].filter(Boolean) });
       return { b, say: s.p ? '' : `${L.title}. ${zak(n)}${L.pre ? ', предварительно' : ''}${L.part ? ', похожие' : ''}` };
     },
     law: s => {
-      const l = LAW[s.id], t = l._sub.tower, is = (l.issues || [])[0], more = (l.issues || []).length - 1; law = s.id;
-      const bad = l.risk >= 2, head = is ? (bad ? 'Проблема · предварительно' : 'Замечание · предварительно') : 'Предварительно';
-      const long = l.t.length > 70, pos = list && list.i >= 0 && list.ids.length > 1 ? `${list.title} · ${list.i + 1} из ${list.ids.length}` : 'Закон';
-      return { place: t, b: [{ k: 'kick', t: pos, max: 1 }, { k: 'title', t: l.t, max: long ? 3 : 4, s: long ? 46 : 56 }, { k: 'gap', h: 4 }, { k: 'kv', n: 'Ведомство', t: long ? t.m.short : t.m.name, max: 2 }, { k: 'kv', n: 'Сфера', t: long ? t.dir.name : t.dir.name + ' · ' + l._sub.name, max: 2 }, { k: 'gap', h: 10 },
-        { k: 'prob', h: head, t: is ? is.title + (more > 0 ? ` и ещё ${more}` : '') : 'Замечаний нет', s: is ? PLAIN[is.kind] || is.text : 'По названию закон ни с чем не пересекается. Текст ещё не проверяли.', c: COL.r[l.risk], max: 3 }, { k: 'gap', h: 16 },
+      const l = LAW[s.id], t = l._sub.tower, so = l._sub, is = l.issues[0], more = l.issues.length - 1; law = s.id;
+      const long = l.t.length > 110, pos = list && list.i >= 0 && list.ids.length > 1 ? `${list.title} · ${list.i + 1} из ${list.ids.length}` : `${CT.KIND[l.k] || 'Закон'}, № ${l.id} в перечне`;
+      const st = CT.STAT[l.st] || l.st, sc = l.st === 'active' ? COL.r[0] : /replaced|repealed/.test(l.st) ? COL.r[3] : COL.r[1];
+      return { place: t, b: [{ k: 'kick', t: pos, max: 1 }, { k: 'title', t: l.t, max: long ? 3 : 4, s: long ? 44 : 52 },
+        { k: 'chips', l: [{ t: st, c: sc }, { t: CT.RISK[l.risk], c: COL.r[l.risk], dot: 1 }] }, { k: 'gap', h: 8 },
+        { k: 'kv', n: 'Ведомство', t: t.m.name, max: 2 }, { k: 'kv', n: 'Подсфера', t: so.name, max: 1 }, { k: 'kv', n: 'Этаж', t: `${so.j + 1} из ${t.subs.length}${list && list.i >= 0 && list.ids === so.laws ? ` · лист ${list.i + 1}` : ''}`, max: 1 }, { k: 'gap', h: 10 },
+        { k: 'prob', h: is ? `Замечания: ${l.issues.length}` : 'Замечаний нет', t: is ? is.title + (more > 0 ? ` и ещё ${more}` : '') : 'По названию закон ни с чем не пересекается', s: is ? `${CT.SEV[is.sev] || ''}${CT.SEV[is.sev] ? '. ' : ''}${PLAIN[is.kind] || is.text}` : 'Текст закона ещё не проверяли.', c: COL.r[l.risk], max: 3 }, { k: 'gap', h: 16 },
         { k: 'btns', s: 40, l: [tb({ fr: 1.15 }), B('more', 'Подробнее', () => show({ s: 'more', id: s.id, p: 0 }), { fr: 1.15 }), B('next', 'Следующий', () => step(1), { rep: 1, fr: 1.15 }), bk({ fr: .85 })] },
         ],
-        say: `${cut(l.t, 9)}. ${is ? is.title + (bad ? '. Проблема, предварительно' : '. Замечание, предварительно') : 'Замечаний нет. Предварительно'}` };
+        say: `${cut(l.t, 9)}. ${is ? is.title + '. ' + (CT.SEV[is.sev] || 'предварительно') : 'Замечаний нет'}` };
     },
     more: s => {
       const l = LAW[s.id], t = l._sub.tower; law = s.id;
-      const parts = []; (l.issues || []).forEach(i => parts.push({ k: 'why', h: i.title + ' · предварительно', a: PLAIN[i.kind] || '', t: i.text, o: i.other != null && LAW[i.other] && LAW[i.other]._sub ? i.other : null })); if (s.fix) (l.fixes || []).forEach(f => parts.push({ k: 'fix', h: 'Что предлагается', t: f.prop })); parts.push({ k: 'name', h: 'Полное название', t: l.t });
+      const parts = []; l.issues.forEach(i => parts.push({ k: 'why', h: i.title, a: `${CT.SEV[i.sev] ? CT.SEV[i.sev][0].toUpperCase() + CT.SEV[i.sev].slice(1) : 'Предварительно'}${CT.IK[i.kind] && CT.IK[i.kind] !== i.title.toLowerCase() ? ' · ' + CT.IK[i.kind] : ''}. ${PLAIN[i.kind] || ''}`, t: i.text, o: i.other != null && LAW[i.other] && LAW[i.other]._sub ? i.other : null }));
+      if (l.succ) parts.push({ k: 'name', h: 'Чем заменён', t: l.succ });
+      if (s.fix || !l.issues.length) l.fixes.forEach(f => parts.push({ k: 'fix', h: 'Что предлагается', a: 'Сейчас: ' + f.now, t: f.prop }));
+      if (l.tags) parts.push({ k: 'name', h: 'Темы', t: String(l.tags).split(/\s+/).join(', ') });
+      parts.push({ k: 'name', h: 'Полное название', t: l.t });
       if (s.at) { s.p = Math.max(0, parts.findIndex(x => x.k === s.at)); s.at = null; }
       const p = s.p = clamp(s.p, 0, parts.length - 1), x = parts[p];
-      return { place: t, b: [{ k: 'kick', t: cut(l.t, 8), max: 1 }, { k: 'title', t: x.h, max: 2, s: 50 }, x.a ? { k: 'line', t: x.a, s: 44, max: 4 } : null, x.a ? { k: 'gap', h: 10 } : null, { k: 'line', t: x.t, s: x.t.length > 260 || x.a ? 40 : 44, c: x.a ? COL.sub : COL.tx, max: x.a ? 6 : 11 }, { k: 'gap', h: 16 },
-        { k: 'btns', l: [B('pn', p < parts.length - 1 ? `Дальше  ${p + 1}/${parts.length}` : 'Сначала', () => show({ s: 'more', id: s.id, fix: s.fix, p: p < parts.length - 1 ? p + 1 : 0 }, 'same'), { rep: 1, off: parts.length < 2 }), x.o != null ? B('oth', 'Тот закон', () => { list = { ids: [s.id, x.o], title: 'Связанные законы', i: 1 }; show({ s: 'law', id: x.o }); }, { tip: 'Открыть связанный закон' }) : null, bk()].filter(Boolean) }],
-        say: x.k === 'why' && x.a ? x.a : x.h.replace(' · ', ', '), read: x.t };
+      return { place: t, b: [{ k: 'kick', t: cut(l.t, 8), max: 1 }, { k: 'title', t: x.h, max: 2, s: 50 }, x.a ? { k: 'line', t: x.a, s: 42, max: 4 } : null, x.a ? { k: 'gap', h: 10 } : null, { k: 'line', t: x.t, s: x.t.length > 260 || x.a ? 40 : 44, c: x.a ? COL.sub : COL.tx, max: x.a ? 6 : 11 }, { k: 'gap', h: 16 },
+        { k: 'btns', l: [B('pn', p < parts.length - 1 ? `Дальше  ${p + 1}/${parts.length}` : 'Сначала', () => show({ s: 'more', id: s.id, fix: s.fix, p: p < parts.length - 1 ? p + 1 : 0 }, 'same'), { rep: 1, off: parts.length < 2 }), x.o != null ? B('oth', 'Тот закон', () => { list = { ids: [s.id, x.o], title: 'Связанные законы', i: 1 }; show({ s: 'law', id: x.o }); }, { tip: 'Открыть связанный акт' }) : null, bk()].filter(Boolean) }],
+        say: x.k === 'why' && x.a ? x.h + '. ' + x.a : x.h, read: x.t };
     },
     search: () => ({ b: [{ k: 'title', t: 'Поиск' }, { k: 'line', t: INTRO.search, max: 2 }, { k: 'gap', h: 14 },
       ...[['Пенсии', 'Пособия'], ['Жильё', 'Здоровье'], ['Дети', 'Бизнес'], ['Транспорт', 'Страхование']].map(r => ({ k: 'btns', l: r.map(x => B('q' + x, x, () => find(x))) })),
-      { k: 'btns', l: [B('mins', 'Министерства', () => show({ s: 'mins', p: 0 }), { fr: 1.4 }), bk()] }], say: V.want ? 'Поиск. Скажите: найди про пенсии' : 'Поиск. Выберите тему взглядом' }),
+      { k: 'btns', l: [B('mins', 'Ведомства', () => show({ s: 'mins', p: 0 }), { fr: 1.4 }), bk()] }], say: V.want ? 'Поиск. Скажите: найди про пенсии' : 'Поиск. Выберите тему взглядом' }),
     mins: s => {
       const ts = (s.d ? s.d.towers : TOWERS).slice().sort((a, b) => b.n - a.n), per = 5, pages = Math.ceil(ts.length / per), p = s.p = clamp(s.p, 0, pages - 1);
-      return { b: [{ k: 'title', t: s.d ? s.d.name : 'Министерства', max: 2, s: 52 }, ...(s.d ? [{ k: 'line', t: zak(s.d.n), c: COL.sub, s: 40 }] : []), { k: 'gap', h: 10 }, ...ts.slice(p * per, p * per + per).map(t => ({ k: 'row', one: 1, id: 't' + t.mk, t: t.m.short + ' · ' + t.n, r: t.risky ? 3 : t.warn ? 2 : 0, go: () => openHouse(t) })),
-        { k: 'btns', l: [pages > 1 ? B('pp', 'Раньше', () => turn(-1), { off: !p, rep: 1 }) : null, pages > 1 ? B('pn', `Ещё  ${p + 1}/${pages}`, () => turn(1), { off: p >= pages - 1, rep: 1 }) : null, bk()].filter(Boolean) }], say: p ? '' : s.d ? `${s.d.name}. ${zak(s.d.n)}` : 'Министерства' };
+      return { b: [{ k: 'title', t: s.d ? s.d.name : 'Ведомства', max: 2, s: 52 }, ...(s.d ? [{ k: 'line', t: zak(s.d.n), c: COL.sub, s: 40 }] : []), { k: 'gap', h: 10 }, ...ts.slice(p * per, p * per + per).map(t => ({ k: 'row', one: 1, id: 't' + t.mk, t: `${t.m.short} · ${t.n}`, r: t.risky ? 3 : t.warn ? 1 : 0, go: () => openHouse(t) })),
+        { k: 'btns', l: [pages > 1 ? B('pp', 'Раньше', () => turn(-1), { off: !p, rep: 1 }) : null, pages > 1 ? B('pn', `Ещё  ${p + 1}/${pages}`, () => turn(1), { off: p >= pages - 1, rep: 1 }) : null, bk()].filter(Boolean) }], say: p ? '' : s.d ? `${s.d.name}. ${zak(s.d.n)}` : 'Ведомства' };
     },
     filters: () => {
-      const n = k => LAW.filter(l => l._sub && FLT[k].f(l) && inDir(l, fltDir)).length, F = k => B('f' + k, `${FLT[k].n} · ${n(k)}`, () => filterList(k), { off: !n(k), tip: { 3: 'Заменены, утратили силу или записаны дважды', 2: 'Похожи на другие или статус неясен', overlap: 'Два закона об одном и том же', dup: 'Почти одинаковые законы', 0: 'По названию всё в порядке' }[k] });
+      const n = k => LAW.filter(l => l._sub && FLT[k].f(l) && inDir(l, fltDir)).length, F = k => B('f' + k, `${FLT[k].n} · ${n(k)}`, () => filterList(k), { off: !n(k), tip: { bad: 'Всё, что не «без замечаний»: красные и оранжевые окна', 3: 'Заменены, утратили силу или записаны дважды', 2: 'Похожи на другие или статус неясен', 1: 'Есть законы на близкую тему', overlap: 'Два закона об одном и том же', dup: 'Почти одинаковые законы', 0: 'По названию всё в порядке' }[k] });
       const D = d => B('d' + d.id, d.name, () => { fltDir = fltDir === d.id ? null : d.id; show(cur, 'same'); }, { on: fltDir === d.id, two: 1, rep: 1 });
-      return { b: [{ k: 'title', t: 'Фильтры', s: 50 }, { k: 'line', t: INTRO.filters, s: 38, c: COL.sub }, { k: 'gap', h: 4 }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(0, 3).map(D) }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(3).map(D) }, { k: 'line', t: 'Теперь состояние', s: 38, c: COL.sub }, { k: 'gap', h: 4 },
-        { k: 'btns', s: 38, h: 92, l: [F('3'), F('2')] }, { k: 'btns', s: 38, h: 92, l: [F('overlap'), F('dup')] }, { k: 'btns', s: 38, h: 92, l: [F('0'), B('bytheme', 'По подсфере', () => show({ s: 'mins', p: 0 }), { tip: 'Выбрать ведомство, потом его подсферу' }), bk()] }], say: 'Какие законы показать' };
+      return { b: [{ k: 'title', t: 'Фильтры', s: 50 }, { k: 'line', t: INTRO.filters, s: 38, c: COL.sub }, { k: 'gap', h: 4 }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(0, 3).map(D) }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(3).map(D) }, { k: 'line', t: 'Теперь состояние законов', s: 38, c: COL.sub }, { k: 'gap', h: 4 },
+        { k: 'btns', s: 36, h: 92, l: [F('bad'), F('3')] }, { k: 'btns', s: 36, h: 92, l: [F('2'), F('1')] }, { k: 'btns', s: 36, h: 92, l: [F('overlap'), F('0')] }, { k: 'btns', s: 38, h: 92, l: [B('bytheme', 'По подсфере', () => show({ s: 'mins', p: 0 }), { tip: 'Выбрать ведомство, потом его подсферу' }), bk()] }], say: 'Какие законы показать' };
     },
     eyes: () => {
       const ET = { Картинки: 'Сводит две картинки в одну, если двоится', Объём: 'Насколько город кажется объёмным', Карточки: 'Ближе — крупнее текст, дальше — спокойнее глазам', Взгляд: 'Сколько держать взгляд, чтобы открылось' };
@@ -932,18 +858,18 @@ VR = (() => {
         S('Объём', DEPTHN[C.depth], () => { C.depth--; }, () => { C.depth++; }, C.depth <= 0, C.depth >= 2),
         S('Карточки', NEARN[C.near], () => { C.near--; }, () => { C.near++; }, C.near <= 0, C.near >= 2),
         S('Взгляд', String(C.dwell).replace('.', ',') + ' с', () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) - 1]; }, () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) + 1]; }, C.dwell <= 2, C.dwell >= 3.5),
-        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' })] }, { k: 'btns', l: [B('day', DARK ? 'Сделать день' : 'Сделать ночь', () => setDay(DARK), { rep: 1, tip: 'Светлый или тёмный город' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
+        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' })] }, { k: 'btns', l: [B('day', CT.dark ? 'Сделать день' : 'Сделать вечер', () => setDay(CT.dark), { rep: 1, tip: 'Светлый или вечерний город, как кнопка на сайте' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
-    help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите дом или тему. Скажите «расскажи», и я расскажу.', s: 40, max: 2 }, { k: 'gap', h: 14 },
+    help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите здание, этаж или тему. Скажите «расскажи», и я расскажу.', s: 40, max: 2 }, { k: 'gap', h: 14 },
       { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('eyes', 'Глаза и свет', () => show({ s: 'eyes' }), { tip: 'Если двоится или мелко. Там же день и ночь' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit, { pri: 1, fr: 1.5 }), bk()] }] }),
     menu: () => ({ b: [{ k: 'title', t: 'Меню' }, ...[MENU.slice(0, 2), MENU.slice(2, 4)].map(r => ({ k: 'btns', l: r.map(([t, s]) => B('mm' + s, t, () => menuGo(s))) })), { k: 'btns', l: [B('mmeyes', 'Глаза и свет', () => show({ s: 'eyes' })), bk()] }], say: 'Меню' }),
     tour: s => {
       const v = V.want, S = [
-        ['Что это за город', 'Это законы Казахстана. Дом — ведомство, окно — закон.', 'Так сразу видно, где законы устарели, повторяются или спорят друг с другом.'],
-        ['Выбирайте взглядом', 'Наведите точку на дом, окно или кнопку и подержите. Внизу заполнится кружок — и откроется.'],
-        ['Что значат цвета', 'Красное окно — закон пора проверить. Жёлтое — есть замечание. Светлое — замечаний нет.', 'Цифра над домом — сколько законов пора проверить.'],
-        ['Меню и голос', 'Опустите взгляд — там меню. Справа микрофон: ' + (v ? 'он включён, просто говорите.' : 'включите его и говорите.'), 'Например: «покажи Минздрав», «назад», «расскажи». Если двоится: «Помощь», потом «Глаза и свет».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
+        ['Что это за город', 'Это законы Казахстана, как на сайте. Квартал — сфера, здание — ведомство, этаж — подсфера, лист — закон.', 'Так сразу видно, где законы устарели, повторяются или спорят друг с другом.'],
+        ['Выбирайте взглядом', 'Наведите точку на квартал, здание, этаж или кнопку и подержите. Внизу заполнится кружок — и откроется.'],
+        ['Что значат цвета', 'Красное окно — замечания или проверка. Оранжевое — смежные акты. Светлое — замечаний нет.', 'На этаже законы лежат листами с номерами: «открой лист 3».'],
+        ['Меню и голос', 'Опустите взгляд — там меню. Справа микрофон: ' + (v ? 'он включён, просто говорите.' : 'включите его и говорите.'), 'Например: «покажи Минздрав», «второй этаж», «лист 3», «назад», «расскажи». Если двоится: «Помощь», потом «Глаза и свет».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
       const end = () => { C.taught = C.taught2 = true; save(); home(); };
       return { b: [{ k: 'kick', t: `Шаг ${i + 1} из ${n}` }, { k: 'title', t: S[i][0] }, { k: 'line', t: S[i][1], s: 46, max: 4 }, S[i][2] ? { k: 'gap', h: 8 } : null, S[i][2] ? { k: 'line', t: S[i][2], s: 42, c: COL.sub, max: 3 } : null, { k: 'gap', h: 24 },
         { k: 'btns', l: last ? [B('skip', 'В город', end, { pri: 1 })] : [B('go', 'Дальше', () => show({ s: 'tour', i: i + 1 }, 'same'), { pri: 1, fr: 1.4 }), B('skip', 'Пропустить', end)] }], say: `${S[i][0]}. ${S[i][1]}` };
@@ -952,11 +878,21 @@ VR = (() => {
   function tune() { save(); optics(); show(cur, 'same'); }
   function menuGo(s) { if (s === 'home') home(); else if (cur.s !== s) show({ s }); }
   function openHouse(t) { list = null; show({ s: 'house', t }); }
+  /* «все НПА»: сфера — всей сферы, ведомство — ведомства, этаж — этажа, закон — он сам и связанные с ним */
+  function allScope(lv) {
+    const sc = scopeAt(lv); if (!lv && law != null && /^(law|more)$/.test(cur.s)) { const rel = [...new Set((LAW[law].issues || []).map(x => x.other).filter(x => x != null && LAW[x] && LAW[x]._sub))]; if (rel.length) { openList([law, ...rel], 'Этот закон и связанные с ним'); list.sc = sc; return; } const so = LAW[law]._sub; openList(so.laws, so.name); list.sc = sc; list.note = 'Связанных нет, вот подсфера'; return show(cur, 'same'); }
+    V.q = { act: 'filter', f: 'all', ...sc }; return filterList('all', sc.m, sc.d, '', sc.so);
+  }
+  /* что сейчас пронумеровано перед человеком */
+  function items() {
+    if (cur.s === 'list') return cur.l; if (cur.s === 'in') { const so = cur.t.subs[cur.f]; return { ids: so.laws, title: so.name, t: cur.t }; }
+    if (law != null && /^(law|more)$/.test(cur.s)) { if (list && list.ids.includes(law)) return list; const so = LAW[law]._sub; return { ids: so.laws, title: so.name }; } return null;
+  }
   function allHere() { if (cur.s !== 'in') return allOf(place.t); const so = place.t.subs[place.f]; openList(so.laws, so.name); list.t = place.t; }
   function allOf(t) { openList(lawsOf(t), t.m.short); list.t = t; }
   function openFloor(t, f) { show({ s: 'in', t, f }); }
   function openLaw(id) {
-    const t = LAW[id]._sub.tower; if (!list || !list.ids.includes(id)) list = { ids: t.subs.flatMap(x => x.laws), title: t.m.short, t, i: -1 };
+    const t = LAW[id]._sub.tower; if (!list || !list.ids.includes(id)) { const so = LAW[id]._sub; list = { ids: so.laws, title: so.name, t, i: -1 }; }      /* номера те же, что на листах этажа */
     list.i = list.ids.indexOf(id); show({ s: 'law', id }, cur && (cur.s === 'law' || cur.s === 'more') ? 'back' : '');   /* листание законов не копит «Назад» */
   }
   function turn(d) {
@@ -982,38 +918,39 @@ VR = (() => {
   }
   const press = id => { const h = ui.main && ui.main.hits.find(x => x.b.id === id); if (h) { h.b.go(); return true; } return false; };
 
-  /* ═══ взгляд ═══ */
+
+  /* ═══ взгляд ═══
+     Куда смотрит голова, туда смотрит и камера сайта; дальше — те же выборы, что мышью:
+     квартал и здание в городе, этаж у раскрытого здания, лист в галерее этажа. */
   const G = { key: null, hold: 0, lost: 0, cool: 1, from: null, t: null };
-  function rayBox(o, d, t, grow) {                       /* пересечение с корпусом дома; ряд и столбец — по нарисованным окнам */
-    const dx = o.x - t.x, dz = o.z - t.z, or = [dx * t.cr + dz * t.sr, -dx * t.sr + dz * t.cr, o.y], dv = [d.x * t.cr + d.z * t.sr, -d.x * t.sr + d.z * t.cr, d.y];
-    const g = grow || 0, lo = [-t.w / 2 - g, -t.d / 2 - g, 0], hi = [t.w / 2 + g, t.d / 2 + g, t.h + g]; let a = -1e9, b = 1e9, ax = -1;
-    for (let i = 0; i < 3; i++) { if (Math.abs(dv[i]) < 1e-9) { if (or[i] < lo[i] || or[i] > hi[i]) return null; continue; } let p = (lo[i] - or[i]) / dv[i], q = (hi[i] - or[i]) / dv[i]; if (p > q) { const s = p; p = q; q = s; } if (p > a) { a = p; ax = i; } if (q < b) b = q; if (a > b) return null; }
-    if (a < 0 || ax < 0) return null;
-    const r = { t, d: a, law: -1 }; if (ax === 2) return r;
-    const u = or[0] + dv[0] * a, v = or[1] + dv[1] * a, y = or[2] + dv[2] * a, f = ax === 1 ? (v < 0 ? 0 : 2) : (u > 0 ? 1 : 3), fr = f === 0 ? (u + t.w / 2) / t.w : f === 2 ? (t.w / 2 - u) / t.w : f === 1 ? (v + t.d / 2) / t.d : (t.d / 2 - v) / t.d;
-    const y0 = Math.min(t.h * .15, 22), c = clamp(Math.floor(fr * t.wcols), 0, t.wcols - 1), i = Math.floor((y - y0) / ((t.h - y0) / t.wrows)); if (i < 0 || i >= t.wrows) return r;
-    for (const so of t.subs) if (i >= so.wr0 && i < so.wr0 + so.wrows) { const q = (i - so.wr0) * t.wcols + c; if (q < so.laws.length) { r.law = so.laws[q]; r.cell = winCell(t, i, c, f); } break; }
-    return r;
-  }
-  const subOf = t => ({ sub: `${zak(t.n)} · ${t.risky ? 'к проверке ' + t.risky : t.warn ? 'с замечаниями ' + t.warn : 'замечаний нет'}`, subc: COL.r[t.risky ? 3 : t.warn ? 2 : 0] });
+  const subOf = t => ({ sub: `${zak(t.n)} · ${probW(probT(t))}`, subc: probT(t) ? COL.r[3] : COL.sub });
+  function distTo(p) { return Math.hypot(p.x - P.x, p.y - P.y, p.z - P.z); }
   function hitUI(p) { if (!p || p.dead || ((FL || ui.lifting) && p !== ui.menu)) return null; const q = onPanel(p, H.yaw, H.pitch); if (!q) return null; const L = p.L || { W: p.c.width, H: p.c.height }; if (q.x < -30 || q.y < -30 || q.x > L.W + 30 || q.y > L.H + 30) return null; return { p, hit: p.hits.find(h => { const m = h.b.id === 'back' && p === ui.menu ? 24 : 6; return q.x > h.x - m && q.x < h.x + h.w + m && q.y > h.y - m && q.y < h.y + h.h + Math.min(m, 6); }) || null }; }
   function look() {
-    for (const p of [ui.main, ui.menu, ...ui.side]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep } : { none: 1, d: p.d }; }
-    if (ui.modal || worldFade > .3 || FL || ui.lifting) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
-    const q = tmpQ.setFromAxisAngle(YA, P.base).multiply(H.q).clone(), o = P;
-    if (opened(place)) { const m = MO && !MO.out ? moLook() : null; if (!m || !m.none || place.k === 'in') return m || { none: 1, wd: 300 }; }
-    const cast = (dx, dy) => { const d = new T.Vector3(dx, dy, -1).normalize().applyQuaternion(q); let b = null; for (const t of TOWERS) { if (opened(place) && t === place.t) continue; const h = rayBox(o, d, t); if (h && (!b || h.d < b.d)) b = h; } return b; };
-    let h = cast(0, 0);
-    const wide = place && (place.k === 'city' || place.k === 'dir');
-    if (!h && wide) for (const [x, y] of [[.03, 0], [-.03, 0], [0, .03], [0, -.03]]) { h = cast(x, y); if (h) break; }   /* издалека дома мелкие — прощаем промах в 1,7° */
-    if (wide) {
-      if (h) return { key: 'h:' + h.t.mk, t: h.t, label: h.t.m.short, ...subOf(h.t), go: () => openHouse(h.t), wd: h.d };
-      const fw = new T.Vector3(0, 0, -1).applyQuaternion(q); for (const s of ui.tags) { if (!s.visible) continue; const v = s.position.clone().sub(tmpV.set(P.x, P.y, P.z)), di = v.length(); v.normalize(); const an = Math.acos(clamp(v.dot(fw), -1, 1)); if (an < 2.6 * D2R) return { key: 'd:' + s.userData.d.id, label: s.userData.d.name, sub: 'Перелететь в этот район', go: () => show({ s: 'dir', d: s.userData.d }), wd: di }; }
-      return { none: 1, wd: 900 };
+    for (const p of [ui.main, ui.menu, ...ui.side, ...ui.pills]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep, f: r.hit.b.f, pill: p.pill } : { none: 1, d: p.d }; }
+    if (ui.modal || worldFade > .3 || FL || ui.lifting || !place) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
+    aimSite(); const [x, y] = mid(), S = CT.S0;
+    if (P.gal) {                                         /* галерея: лист под взглядом подаётся вперёд, как под мышью на сайте */
+      const s = CT.pickSheet(x, y); if (!s) return { none: 1, wd: (CT.G.R || 6) * .9 };
+      const id = s.law.id, l = LAW[id], L = items(), k = L ? L.ids.indexOf(id) : -1;
+      return { key: 'l:' + id, law: id, sheet: s, label: (k >= 0 ? `${k + 1}. ` : '') + l.t, sub: l.issues.length ? l.issues[0].title : 'Замечаний нет', subc: COL.r[l.risk], go: () => { if (L) list = { ...L, i: k }; openLaw(id); }, wd: s.R - s.h * .38, docm: 1 };
     }
-    if (h && h.law >= 0 && h.d < 1200 && !opened(place)) return { key: 'l:' + h.law, law: h.law, cell: h.cell, label: LAW[h.law].t, sub: (LAW[h.law].issues || []).length ? LAW[h.law].issues[0].title : 'Замечаний нет', subc: COL.r[LAW[h.law].risk], go: () => openLaw(h.law), wd: h.d, risk: LAW[h.law].risk };
-    if (h && place && h.t !== place.t) return { key: 'h:' + h.t.mk, t: h.t, label: h.t.m.short, ...subOf(h.t), go: () => openHouse(h.t), wd: h.d };
-    return { none: 1, wd: h ? h.d : 600 };
+    if (S.level === 'building' && place.k === 'house' && S.b) {
+      const f = CT.pickFloor(x, y), t = place.t; if (f < 0) return { none: 1, wd: distTo(S.b.g.position) };
+      const so = t.subs[f]; return { key: 'f:' + f, f, label: so.name, sub: `Этаж ${f + 1} · ${zak(so.n)} · ${probW(so.risky + so.warn)}`, subc: so.risky + so.warn ? COL.r[3] : COL.sub, go: () => openFloor(t, f), wd: distTo(S.b.g.position) };
+    }
+    if (S.level !== 'city' && S.level !== 'sector') return { none: 1, wd: 300 };
+    let b = CT.pickBld(x, y); const k = b ? b.sec : CT.pickSec(x, y);
+    if (S.level === 'sector' && b && b.sec !== S.sec) b = null;
+    if (b) { const t = TMAP[b.min.id]; return { key: 'h:' + t.mk, t, bld: b, label: t.m.name, ...subOf(t), go: () => openHouse(t), wd: distTo(b.g.position) }; }
+    if (k && k !== S.sec) { const d = DIRS.find(z => z.id === k); return { key: 'd:' + k, sec: k, label: d.name, sub: dirCount(d), subc: COL.sub, go: () => show({ s: 'dir', d }), wd: distTo(new T.Vector3(secC(d).x, 0, secC(d).z)) }; }
+    return { none: 1, wd: P.d || 300 };
+  }
+  /* подсветка: кольцо у здания и цвет квартала — сайтом; этаж — рамкой; лист — сайт подаёт вперёд */
+  function hilite(t) {
+    CT.setHover(t && t.bld || null); CT.setHi(t && t.sec || null); CT.G.hot = t && t.sheet || null;
+    const f = t && t.f != null && place && place.k === 'house' && CT.S0.b ? t.f : null; ui.box.visible = f != null;
+    if (f != null) { const b = CT.S0.b, B = b.floors[f].box, dy = b.fy(f), c = new T.Vector3((B[0] + B[3]) / 2, (B[1] + B[4]) / 2 + dy, (B[2] + B[5]) / 2); b.g.localToWorld(c); ui.box.position.copy(c); b.g.getWorldQuaternion(ui.box.quaternion); ui.box.scale.set(B[3] - B[0] + .5, B[4] - B[1] + .3, B[5] - B[2] + .5); }
   }
   function gaze(dt) {
     const t = look(); G.now = t;
@@ -1021,8 +958,7 @@ VR = (() => {
     if (FL || ui.lifting || fadeTo || worldFade > .3) { G.calm = 2.5; G.off = null; G.offT = 0; }
     const far = t.key && !t.p; if (G.calm > 0) { G.calm -= dt; if (far) G.off = t.key; } else if (G.off) { if (t.key === G.off) { G.offOut = 0; if ((G.offT = (G.offT || 0) + dt) > 4.5 && !G.offSaid) { G.offSaid = 1; caption('Чтобы открыть, отведите взгляд и посмотрите снова', 3.5); } } else if ((G.offOut = (G.offOut || 0) + dt) > .3) { G.off = null; G.offT = 0; } }
     const rest = far && (G.calm > 0 || t.key === G.off);
-    ui.box.visible = !!t.t; if (t.t) { const b = t.t; ui.box.position.set(b.x, b.h / 2, b.z); ui.box.rotation.y = -b.rot; ui.box.scale.set(b.w * 1.04, b.h * 1.02, b.d * 1.04); }
-    ui.fr.visible = !!t.cell; if (t.cell) { const c = t.cell; ui.fr.position.set(c.x, c.y, c.z); ui.fr.rotation.y = Math.atan2(c.nx, c.nz); ui.fr.scale.set(c.w * 1.15, c.h * 1.1, 1); }
+    hilite(t);
     ui.hov.visible = !!t.hit; if (t.hit) { const p = t.p, r = t.hit; ui.hov.scale.set(r.w * M_PX, r.h * M_PX, 1); ui.hov.position.set((r.x + r.w / 2) * M_PX - p.w / 2, p.h / 2 - (r.y + r.h / 2) * M_PX, .002).applyEuler(p.me.rotation).add(p.me.position); ui.hov.rotation.copy(p.me.rotation); }
     /* точка взгляда висит на той же глубине, что и предмет, — иначе она двоится */
     const s = eyeSep() / .064, want = t.d ? t.d * .98 : clamp((t.wd || 600) / s, 2.4, 60); ui.retD += (want - ui.retD) * Math.min(1, dt * 9);
@@ -1035,20 +971,19 @@ VR = (() => {
     else if (G.key && (G.lost += dt) < .18) { /* моргание и дрожь не сбрасывают кружок */ }
     else { G.key = t.key || null; G.hold = 0; G.lost = 0; G.t = t.key ? t : null; if (t.key) label(t.mute ? '' : t.p ? t.b.tip || '' : t.label || '', t.p ? '' : t.sub, t.subc); }
     if (t.key === G.key && t.key) G.t = t;
-    /* строки списка и окна сначала дают себя прочитать, и только потом заполняется кружок */
-    const lead = G.t && (G.t.cell || G.t.docm || (G.t.b && G.t.b.k === 'row')) ? .5 : .2, need = G.key === 'u:back' || G.t && G.t.rep ? Math.min(C.dwell, 1.5) : C.dwell, pr = G.key ? clamp((G.hold - lead) / (need - lead), 0, 1) : 0, vis = pr > 0;
+    /* строки списка и листы сначала дают себя прочитать, и только потом заполняется кружок */
+    const lead = G.t && (G.t.docm || (G.t.b && G.t.b.k === 'row')) ? .5 : .2, need = G.key === 'u:back' || G.t && G.t.rep ? Math.min(C.dwell, 1.5) : C.dwell, pr = G.key ? clamp((G.hold - lead) / (need - lead), 0, 1) : 0, vis = pr > 0;
     G.pr = pr; ui.low.position.y = Math.tan((H.pitch < -22 * D2R ? 14.5 : -14) * D2R);   /* над меню — сверху, иначе снизу */
-    ui.low.visible = vis && !(G.t && (G.t.so || G.t.pill || G.t.docm && G.t.mute)); ui.r0.visible = ui.r1.visible = vis; if (vis) { part(ui.r1, pr); part(ui.r2, pr); }
+    ui.low.visible = vis && !(G.t && (G.t.pill || G.t.docm && G.t.mute)); ui.r0.visible = ui.r1.visible = vis; if (vis) { part(ui.r1, pr); part(ui.r2, pr); }
     if (pr >= 1) fire();
   }
   function fire() { const t = G.t; G.hold = 0; G.cool = .9; G.from = t && t.rep ? null : H.dir.clone(); G.wait = 0; ui.low.visible = ui.r1.visible = false; if (t && t.go) t.go(); }
   function label(t, sub, subc) {
     const g = ui.lc.getContext('2d'), W = 880; g.clearRect(0, 0, W, 186); ui.lab.visible = !!t; if (!t) return;
-    const ls = wrapT(t, 40, 600, W - 70, 2); g.font = font(40, 600); let w = Math.max(...ls.map(l => g.measureText(l).width)); if (sub) { g.font = font(36, 600); w = Math.max(w, g.measureText(sub).width); } w += 56; const h = ls.length * 50 + 24 + (sub ? 46 : 0);
-    rr(g, (W - w) / 2, 2, w, h, 24); g.fillStyle = '#0a0f15'; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4); } ui.lab.material.map.needsUpdate = true;
+    const ls = wrapT(t, 40, 600, W - 70, 2); g.font = font(40, 600); let w = Math.max(...ls.map(l => g.measureText(l).width)); if (sub) { g.font = font(36, 600); w = Math.min(W - 6, Math.max(w, g.measureText(sub).width)); } w += 56; w = Math.min(w, W - 4); const h = ls.length * 50 + 24 + (sub ? 46 : 0);
+    rr(g, (W - w) / 2, 2, w, h, 24); g.fillStyle = '#0a0f15'; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
   }
-  function tapNow() { if (FL) return fade(land, 4); if (ui.lifting) return; const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
-
+  function tapNow() { if (FL) return skipFlight(); if (ui.lifting) return; const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
   /* ═══ голос ═══
      Слушает, пока человек в очках. Пока говорит сама — не слушает, чтобы не услышать себя.
      На Android каждый новый запуск слуха пищит, поэтому после долгой тишины голос засыпает
@@ -1094,11 +1029,13 @@ VR = (() => {
   /* на iPhone слух иногда молча зависает: если долго нет ни звука, запускаем заново */
   function voiceBeat() { if (V.want && V.rec && !V.talk && !ANDROID && performance.now() - V.beat > 25000) listen(); }
 
-  const ctxNow = () => ({ laws: LAW, list: /^(list|mins|search|ans|ideas)$/.test(cur.s), law: law != null, min: place && (place.k === 'house' || place.k === 'in') && cur.s !== 'city' ? place.t.mk : null, inside: !!(place && place.k === 'in'), subs: SUBS(), q: V.q && V.q.act });
+  const ctxNow = () => ({ laws: LAW, list: /^(list|mins|search|ans|ideas)$/.test(cur.s), law: law != null, min: place && (place.k === 'house' || place.k === 'in') && cur.s !== 'city' ? place.t.mk : null, inside: !!(place && place.k === 'in'), subs: SUBS(), items: !!items(), q: V.q && V.q.act });
+  /* название ведомства так, как оно написано на сайте («Промышленность и строительство») — сразу это здание */
+  const exactMin = a => { const n = VRVoice.norm(a).replace(/^(покажи|открой|перейди|лети|полетели|давай)( (в|к|на))? /, ''); const t = TOWERS.find(x => VRVoice.norm(x.m.short) === n || VRVoice.norm(x.m.name) === n); return t ? { act: 'min', id: t.mk } : null; };
   /* телефон даёт несколько вариантов услышанного — берём тот, в котором больше смысла */
   function best(alts) {
     const ctx = ctxNow(); let top = null;
-    alts.forEach((a, k) => { const i = VRVoice.parse(a, ctx); let sc = i.act === 'none' ? (i.maybe && i.maybe.length ? .3 : 0) : i.act === 'find' ? (VRVoice.search(LAW, i.q).length ? 2 : .4) : i.near ? 1.6 : 3; sc -= k * .25; if (!top || sc > top.sc) top = { i, a, sc }; }); return top;
+    alts.forEach((a, k) => { const i = exactMin(a) || VRVoice.parse(a, ctx); let sc = i.act === 'none' ? (i.maybe && i.maybe.length ? .3 : 0) : i.act === 'find' ? (VRVoice.search(LAW, i.q).length ? 2 : .4) : i.near ? 1.6 : 3; sc -= k * .25; if (!top || sc > top.sc) top = { i, a, sc }; }); return top;
   }
   function heard(alts, fin) {
     const now = performance.now(); alts = alts.filter(Boolean); if (!alts.length) return;
@@ -1122,49 +1059,67 @@ VR = (() => {
     if (!ids.length) return note('Связанных законов здесь нет'); if (ids.length > 1) return openList(ids, 'Связанные законы');
     const src = law; list = { ids: [src, ids[0]], title: 'Связанные законы', i: 1 }; show({ s: 'law', id: ids[0] });
   }
-  function turnBy(deg) { if (FL) return; fade(() => { P.base += deg * D2R; }, 5); }
+  function turnBy(deg) { if (FL) return; fade(() => { P.turn += deg * D2R; pillsOn(); }, 5); }
+  /* «ближе» и «дальше»: та же точка, только шагом, через мягкую шторку */
   function stepTo(d) {
-    if (FL) return; if (d < 0 && (opened(place) || ui.modal)) return back(); if (opened(place)) return note('Посмотрите на подсферу слева от дома'); if (ui.modal) back(); const t = place && place.k === 'house' ? place.t : null, y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y), L = t ? Math.hypot(P.x - t.x, P.z - t.z) : 0, k = t ? (d > 0 ? Math.min(L * .3, L - t.w * .5 - 90) : L * .35) : 340;
-    if (k < 20) return note('Ближе нельзя'); fade(() => { const n = WK.collide(P.x + fx * k * d, P.z + fz * k * d); P.x = n[0]; P.z = n[1]; }, 3); caption(d > 0 ? 'Подходим ближе' : 'Отходим дальше', 2);
+    if (FL) return; if (d < 0 && ui.modal) return back(); if (ui.modal) back();
+    if (P.gal) return note(d > 0 ? 'Листы и так рядом' : 'Скажите «назад», чтобы выйти из этажа');
+    const z = clamp(P.zoom * (d > 0 ? .72 : 1.38), .45, 1.9); if (Math.abs(z - P.zoom) < .01) return note(d > 0 ? 'Ближе нельзя' : 'Дальше нельзя');
+    fade(() => { P.zoom = z; pillsOn(); }, 3); caption(d > 0 ? 'Подходим ближе' : 'Отходим дальше', 2);
   }
   function run(i, txt) {
-    const a = i.act; if (i.tell && /^(min|dir|find|sum|gloss|minwhy|rank|count|why|cmp)$/.test(a)) V.wantTell = 1;
+    const a = i.act; if (/^(filter|count|rank)$/.test(a)) V.fq = null; if (i.tell && /^(min|dir|find|sum|gloss|minwhy|rank|count|why|cmp)$/.test(a)) V.wantTell = 1;
     if (a === 'exit') return exit(); if (a === 'home') return home(); if (a === 'back') return back();
     if (a === 'next') return step(1, i.law); if (a === 'prev') return step(-1, true);
     if (a === 'menu') return show({ s: 'menu' }); if (a === 'help' || a === 'eyes' || a === 'filters' || a === 'search') return cur.s === a ? tell() : show({ s: a });
     if (a === 'tour') return show({ s: 'tour', i: 0 });
-    if (a === 'min') { const t = TMAP[i.id]; if (!t) return note('Такого дома в городе нет');
+    if (a === 'min') { const t = TMAP[i.id]; if (!t) return note('Такого здания в городе нет');
       /* «а у минфина?» — тот же вопрос, другое ведомство */
-      if (V.q && /^(а|и|ну а) (у|в|во|что|как|насчет|по|если)/.test(VRVoice.norm(txt || '')) && /^(count|filter)$/.test(V.q.act)) return run({ ...V.q, m: i.id, d: null, q: '' }, ''); if (!i.list) return openHouse(t); openHouse(t); allOf(t); return; }
-    if (a === 'dir') { const d = DIRS.find(x => x.id === i.id); return d && show({ s: 'dir', d }); }
-    if (a === 'rank') return rank(i); if (a === 'count') return countQ(i); if (a === 'cmp') return compare(i.ids); if (a === 'sum') return summary(); if (a === 'first') return first(i.m); if (a === 'gloss') return gloss(i.k);
+      if (V.q && /^(а|и|ну а) (у|в|во|что|как|насчет|по|если)/.test(VRVoice.norm(txt || '')) && /^(count|filter)$/.test(V.q.act)) return run({ ...V.q, m: i.id, d: null, so: null, q: '' }, ''); if (!i.list) return openHouse(t); openHouse(t); allOf(t); return; }
+    if (a === 'dir') { const d = DIRS.find(x => x.id === i.id); if (!d) return; return i.list ? filterList('all', null, d.id) : show({ s: 'dir', d }); }
+    if (a === 'rank') { /* в доме и на этаже «самое проблемное» — это закон, а не ведомство */
+      const sc = i.wide ? {} : scopeAt(i.lv), tx = VRVoice.norm(txt || ''); if (i.obj === 'law') return rank(scoped(i)); if (i.obj === 'min' && !i.m && !i.d) { if ((sc.m || sc.so) && i.by === 'bad' && !/ведомств|министерств|дом( |$)|дома|здани|орган|(^| )(кто|кого|где|у)( |$)/.test(tx)) return rank({ ...i, obj: 'law', ...sc }); if (sc.d) return rank({ ...i, d: sc.d }); } return rank(i); }
+    if (a === 'count') return countQ(i.obj === 'law' ? scoped(i) : i); if (a === 'cmp') return compare(i.ids); if (a === 'sum') return summary(); if (a === 'first') { const z = scoped(i); return first(z.m, z.d, z.so); } if (a === 'gloss') return gloss(i.k);
     if (a === 'guide') return show({ s: 'guide', i: 0 }); if (a === 'ideas') return show({ s: 'ideas', p: 0 }); if (a === 'minwhy') return minWhy(i.m); if (a === 'other') return other();
-    if (a === 'invert') return V.q && V.q.act === 'rank' ? rank({ ...V.q, ord: V.q.ord === 'min' ? 'max' : 'min' }) : V.q && V.q.act === 'filter' ? filterList(V.q.f === '0' ? 'bad' : '0', V.q.m, V.q.d, V.q.q) : rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'min' });
-    if (a === 'showcount') return V.q ? (V.q.obj === 'law' ? filterList(V.q.f, V.q.m, V.q.d, V.q.q) : show({ s: 'mins', p: 0 })) : filterList('all');
+    if (a === 'invert') return V.q && V.q.act === 'rank' ? rank({ ...V.q, ord: V.q.ord === 'min' ? 'max' : 'min' }) : V.q && V.q.act === 'filter' ? filterList(V.q.f === '0' ? 'bad' : '0', V.q.m, V.q.d, V.q.q, V.q.so) : rank({ act: 'rank', obj: 'min', by: 'bad', ord: 'min' });
+    if (a === 'showcount') return V.q ? (V.q.obj === 'law' ? filterList(V.q.f, V.q.m, V.q.d, V.q.q, V.q.so) : show({ s: 'mins', p: 0 })) : filterList('all');
     if (a === 'why') { if (law == null) return minWhy(null); const is = LAW[law].issues || []; return is.length ? show({ s: 'more', id: law, at: 'why', p: 0 }) : note('По названию замечаний нет'); }
     if (a === 'succ') { const l = LAW[law], n = l.succ && LAW.find(x => x.t === l.succ && x._sub); return l.succ ? card({ keep: 1, kick: cut(l.t, 8), title: 'Вместо него', lines: [l.succ + '.', n ? null : 'Самого этого акта в перечне нет.'], btns: n ? [B('go', 'Открыть', () => openLaw(n.id), { pri: 1 })] : [], say: `Вместо него: ${l.succ}` }) : note('Замены для этого закона не указано'); }
     if (a === 'same') { if (law == null) return note('Сначала откройте закон'); const so = LAW[law]._sub; return openList(so.laws, so.name); }
     if (a === 'alive') return note({ active: 'Числится действующим. Точно — в «Әділет»', replaced: 'Заменён новым, предварительно', repealed: 'Утратил силу, предварительно', onetime: 'Разовый, уже сработал, предварительно', probable: 'Неясно, нужно сверить в «Әділет»' }[LAW[law].st] || 'Статус неизвестен');
     if (a === 'owner') return note(LAW[law]._sub.tower.m.name);
     if (a === 'nodata') return note('Этого в данных нет: только названия и связи законов');
-    if (a === 'random') { const ids = ALLIDS().filter(id => LAW[id].risk >= 2); list = { ids, title: 'Проблемные законы', i: 0 }; return openLaw(ids[Math.floor(Math.random() * ids.length)]); }
-    if (a === 'talk') return note({ hi: 'Здравствуйте! Посмотрите на дом или назовите тему', thx: 'Пожалуйста!', who: 'Я голос этого города. Отвечаю по его законам', how: 'Хорошо. Спросите что-нибудь о законах', sorry: 'Простите. Скажите другими словами', hear: 'Слышу вас хорошо' }[i.k]);
+    if (a === 'random') { const z = pick3({ f: 'bad', ...(i.wide ? {} : scope()) }).ids, ids = z.length ? z : ALLIDS().filter(id => LAW[id].risk > 0); list = { ids, title: 'Проблемные законы', i: 0 }; return openLaw(ids[Math.floor(Math.random() * ids.length)]); }
+    if (a === 'talk') return note({ hi: 'Здравствуйте! Посмотрите на здание или назовите тему', thx: 'Пожалуйста!', who: 'Я голос этого города. Отвечаю по его законам', how: 'Хорошо. Спросите что-нибудь о законах', sorry: 'Простите. Скажите другими словами', hear: 'Слышу вас хорошо' }[i.k]);
     if (a === 'turn') return turnBy(i.d === 6 ? 180 : i.d * 45); if (a === 'move') return stepTo(i.d);
     if (a === 'loud') { if (i.v) C.vol = clamp((C.vol || .9) + i.v * .25, .3, 1); if (i.r) C.rate = clamp((C.rate || 1.06) + i.r * .18, .7, 1.5); save(); return note(i.v > 0 ? 'Говорю громче' : i.v < 0 ? 'Говорю тише' : i.r > 0 ? 'Говорю быстрее' : 'Говорю медленнее'); }
     if (a === 'hush') { hush(); stopTell(); caption('Молчу', 2, true); return again(250); }
-    if (a === 'filter') { if (i.f === 'all') { if (cur.s === 'house' || cur.s === 'in') return allHere(); fltDir = null; return filterList('all'); } return filterList(i.f, i.m, i.d, i.q); }
-    if (a === 'find') { const r = VRVoice.search(LAW, i.q); if (!r.length && i.weak) return answer({ i: { act: 'none' }, a: txt || i.q }); return find(i.q); }
-    if (a === 'pick') { const rows = ui.main ? ui.main.hits.filter(h => h.b.k === 'row') : [], h = i.i < 0 ? rows[rows.length - 1] : rows[i.i - 1]; return h ? h.b.go() : note('Такой строки нет'); }
+    if (a === 'filter' && i.q && /^((смежн|красн|оранжев|желт|светл|проблемн)[а-я]* ?)+((акт|окн|закон|лист)[а-я]*)?$/.test(VRVoice.norm(i.q))) i = { ...i, q: '' };      /* «смежные акты» — это цвет окна, а не тема поиска */
+    if (a === 'filter') { const z = scoped(i); if (z.wide) fltDir = null; if (i.f === 'all' && !i.m && !i.d && !i.q && !i.wide) return allScope(i.lv); return filterList(z.f, z.m, z.d, z.q, z.so); }
+    if (a === 'wide') { fltDir = null; const q = V.q; if (V.fq) return find(V.fq); return q && /^(filter|count|rank)$/.test(q.act) ? run({ ...q, m: null, d: null, so: null, wide: true }, '') : filterList('all'); }
+    if (a === 'sheets') { if (law != null && cur.s !== 'in') { const so = LAW[law]._sub; return openFloor(so.tower, so.j); } if (place.k === 'in') return cur.s === 'in' ? note('Листы перед вами. Назовите номер') : openFloor(place.t, place.f); return note(place.k === 'house' ? 'Сначала выберите этаж: листы лежат на этажах' : 'Сначала выберите здание и этаж'); }
+    if (a === 'find') {
+      const r = VRVoice.search(LAW, i.q).filter(x => LAW[x.id]._sub); if (!r.length && i.weak) return answer({ i: { act: 'none' }, a: txt || i.q }); V.fq = i.q;
+      /* сначала ищем там, где стоим: на этаже, в доме, в районе */
+      const sc = i.wide ? {} : scope(); if (sc.so || sc.m || sc.d) { const here = new Set(pick3({ f: 'all', ...sc }).ids), h = r.filter(x => here.has(x.id) && !x.part); if (h.length) { const ids = h.map(x => x.id), w = pick3({ f: 'all', ...sc }).where, more = r.filter(x => !x.part).length - h.length; if (h.length === 1 || h[0].exact && !h[1].exact) { const so = sc.so && subById(sc.so); list = so ? { ids: so.laws, title: so.name, i: 0, t: so.tower } : { ids, title: `Поиск: ${cut(i.q, 5)}`, i: 0 }; return openLaw(ids[0]); } openList(ids, `${cut(i.q, 5)} · ${w}`); list.sc = sc; if (more) { list.note = `Ещё ${more} не здесь, скажите «везде»`; show(cur, 'same'); } return; } }
+      return find(i.q);
+    }
+    if (a === 'pick') {
+      /* номер листа на этаже или строки в списке — как написано на самом листе */
+      const rows = ui.main ? ui.main.hits.filter(h => h.b.k === 'row') : [], L = items(); if (!L && rows.length) { const h = i.i < 0 ? rows[rows.length + i.i] : rows[i.i - 1]; return h ? h.b.go() : note('Такой строки нет'); }
+      if (!L) return note(place.k === 'house' ? 'Сначала назовите подсферу, там листы с номерами' : 'Сначала выберите ведомство и подсферу');
+      const k = i.i < 0 ? L.ids.length + i.i : i.i - 1; if (!(k >= 0 && k < L.ids.length)) return note(`Здесь всего ${L.ids.length} ${plural(L.ids.length, 'лист', 'листа', 'листов')}`); list = { ...L, i: k }; return openLaw(L.ids[k]);
+    }
     if (a === 'more') return law != null ? (cur.s === 'more' ? press('pn') : show({ s: 'more', id: law, at: 'fix', fix: 1, p: 0 })) : note('Сначала откройте закон');
     if (a === 'read' || a === 'repeat' || a === 'tell') return V.tell ? null : tell();
-    if (a === 'theme') return setDay(i.v === 'flip' ? DARK : i.v === 'day');
-    if (a === 'floors' || a === 'enter') { const t = i.m ? TMAP[i.m] : place.t || (G.now && G.now.t); if (!t) return note('Посмотрите на дом или назовите его'); return cur.s === 'house' && cur.t === t ? note('Подсферы слева от дома') : openHouse(t); }
-    if (a === 'lift') { const t = i.m ? TMAP[i.m] : place.t; if (!t) return note('Сначала подлетите к дому'); const n = t.subs.length, f = i.n != null ? (i.n < 0 ? n - 1 : i.n - 1) : place.k === 'in' ? place.f + i.d : 0; if (f < 0) return note('Это первый этаж'); if (f >= n) return note(i.n != null ? `Здесь этажей: ${n}` : 'Это последний этаж'); return openFloor(t, f); }
+    if (a === 'theme') return setDay(i.v === 'flip' ? CT.dark : i.v === 'day');
+    if (a === 'floors' || a === 'enter') { const t = i.m ? TMAP[i.m] : place.t || (G.now && G.now.t); if (!t) return note('Посмотрите на здание или назовите его'); return cur.s === 'house' && cur.t === t ? note('Этажи подписаны справа от здания') : openHouse(t); }
+    if (a === 'lift') { const t = i.m ? TMAP[i.m] : place.t; if (!t) return note('Сначала подлетите к зданию'); const n = t.subs.length; if (i.top) { const g = i.top < 0 ? -i.top - 1 : n - i.top; return g >= 0 && g < n ? openFloor(t, g) : note(`Здесь этажей: ${n}`); } const f = i.n != null ? (i.n < 0 ? n - 1 : i.n - 1) : place.k === 'in' ? place.f + i.d : 0; if (f < 0) return note('Это первый этаж'); if (f >= n) return note(i.n != null ? `Здесь этажей: ${n}` : 'Это последний этаж'); return openFloor(t, f); }
     if (a === 'out') return back();
     if (a === 'sub') { const x = SUBS().find(z => z.id === i.id); return openFloor(TMAP[x.m], x.j); }
     if (a === 'side') return sideGo(i.d);
-    if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide' && cur.s !== 'dir' && cur.s !== 'in') return note(ui.main ? ui.main.texts[0] : 'Вы на главной'); if (t && t.label) return note(cut(t.label, 10)); return note(place.k === 'in' ? `${place.t.m.short}, ${place.t.subs[place.f].name}` : place.t ? place.t.m.short : place.d ? place.d.name : 'Вы над городом'); }
-    if (a === 'open') { if (V.maybe && now2() - V.maybe.t < 9000) { const m = V.maybe.a; V.maybe = null; return run(m, ''); } const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house' || cur.s === 'in') return allHere(); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на дом и скажите «открой»'); }
+    if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide' && cur.s !== 'dir' && cur.s !== 'in') return note(ui.main ? ui.main.texts[0] : 'Вы на главной'); if (t && t.label) return note(cut(t.label, 10)); return note(place.k === 'in' ? `${place.t.m.short}, этаж ${place.f + 1}: ${place.t.subs[place.f].name}` : place.t ? place.t.m.short : place.d ? place.d.name : 'Вы над городом'); }
+    if (a === 'open') { if (V.maybe && now2() - V.maybe.t < 9000) { const m = V.maybe.a; V.maybe = null; return run(m, ''); } const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house' || cur.s === 'in') return allHere(); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на здание и скажите «открой»'); }
     if (a === 'mute') { C.sound = false; save(); stopTell(); hush(); return caption('Озвучка выключена', 3); }
     if (a === 'unmute') { C.sound = true; C.quiet = false; save(); return note('Озвучка включена'); }
     if (a === 'center') { recenter(); return caption('Вид выровнен', 2); }
@@ -1174,25 +1129,25 @@ VR = (() => {
   let ruVoice = null;
   function pickVoice() { try { const vs = speechSynthesis.getVoices().filter(v => /^ru/i.test(v.lang)); ruVoice = vs.find(v => /enhanced|premium|natural/i.test(v.name)) || vs.find(v => /milena|katya|irina|google/i.test(v.name)) || vs[0] || null; } catch (e) {} }
   if (window.speechSynthesis) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} }
-  const INTRO = { city: 'Посмотрите на дом или на район — и перелетим туда.', search: 'Можно искать по темам или по министерствам.', filters: 'Выберите сферу и состояние законов.', eyes: 'Если двоится, меняйте «Картинки», пока не сойдётся.', help: 'Здесь обучение, экскурсия и выход.' };
+  const INTRO = { city: 'Посмотрите на здание или на квартал — и перелетим туда.', search: 'Можно искать по темам или по ведомствам.', filters: 'Выберите квартал и состояние законов.', eyes: 'Если двоится, меняйте «Картинки», пока не сойдётся.', help: 'Здесь обучение, экскурсия и выход.' };
   const TITLES = { city: 'Главная', search: 'Поиск', filters: 'Фильтры', eyes: 'Глаза', help: 'Помощь' };
   /* первый раз — с пояснением или числом, потом — только название. Возврат к дому и обновление карточки — молча */
   function greet(s, how) {
     if (C.quiet || !C.sound || how === 'same') return null; const id = s.s + (s.d ? s.d.id : s.t ? s.t.mk : '') + (s.f == null ? '' : s.f), again1 = V.intro[id]; V.intro[id] = 1;
     if (s.s === 'dir') return again1 ? s.d.name + '.' : `${s.d.name}. ${dirCount(s.d)}.`;
-    if (s.s === 'in') { const so = s.t.subs[s.f]; const first = !V.intro.sheets; V.intro.sheets = 1; return again1 ? so.name + '.' : `${so.name}. ${zak(so.n)}.` + (first ? ' Посмотрите на лист, и закон откроется.' : ''); }
-    if (s.s === 'house') return again1 || how === 'back' ? null : `${s.t.m.short}. ${zak(s.t.n)}.`;
+    if (s.s === 'in') { const so = s.t.subs[s.f]; const first = !V.intro.sheets; V.intro.sheets = 1; return again1 ? so.name + '.' : `Этаж ${s.f + 1}. ${so.name}. ${zak(so.n)}.` + (first ? ' Посмотрите на лист или назовите его номер.' : ''); }
+    if (s.s === 'house') return again1 || how === 'back' ? null : `${s.t.m.short}. ${zak(s.t.n)}, ${flN(s.t.subs.length)}.`;
     return INTRO[s.s] ? TITLES[s.s] + '.' + (again1 ? '' : ' ' + INTRO[s.s]) : null;
   }
   const tb = o => B('tell', 'Рассказать', tell, { pri: 1, rep: 1, ...(o || {}) });
   /* ——— «Рассказать»: о том, что сейчас перед глазами. Каждая фраза видна строкой внизу ——— */
   function story() {
     const s = cur.s, dot = x => String(x).replace(/\s*·\s*/g, ', ').replace(/[.\s]*$/, '.');
-    if (s === 'city') { const ids = ALLIDS(); return ['Это город законов Казахстана.', 'Каждый дом — ведомство, каждое окно — закон.', `Всего здесь ${zak(ids.length)}.`, `Красные окна — законы, которые пора проверить. Их ${num(ids, '3')}.`, 'Цифра над домом показывает, сколько таких внутри.']; }
-    if (s === 'dir') { const d = cur.d, ids = d.towers.flatMap(lawsOf), top = d.towers.slice().sort((a, b) => b.risky - a.risky)[0], n = num(ids, '3'); return [`Район «${d.name}».`, `Здесь ${d.towers.length} ${plural(d.towers.length, 'ведомство', 'ведомства', 'ведомств')} и ${zak(ids.length)}.`, n ? `Проверить пора ${n}.` : 'Срочно проверять нечего.', top.risky ? `Больше всего таких здесь: ${top.m.short}, ${top.risky}.` : null]; }
-    if (s === 'house') { const t = cur.t, ids = lawsOf(t), a = num(ids, '3'), b = num(ids, '2'), rs = reasons(ids); return [dot(t.m.name), `Здесь ${zak(ids.length)}.`, a ? `Проверить пора ${a}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', rs.length ? `Чаще всего они ${WHYN[rs[0].f]}. Таких ${rs[0].n}.` : null, `Подсферы: ${t.subs.slice(0, 4).map(x => x.name.toLowerCase()).join('; ')}.`]; }
-    if (s === 'in') { const so = cur.t.subs[cur.f], a = so.laws.filter(id => LAW[id].risk === 3), b = so.laws.filter(id => LAW[id].risk === 2).length; return [`Подсфера «${so.name}».`, `Здесь ${zak(so.n)}.`, a.length ? `Проверить пора ${a.length}.` : b ? `С замечаниями ${b}.` : 'Замечаний нет.', a.length ? dot('Например: ' + cut(LAW[a[0]].t, 11)) : null]; }
-    if (s === 'law') { const l = LAW[cur.id], is = (l.issues || [])[0]; return [dot(cut(l.t, 18)), dot(l._sub.tower.m.name), is ? dot(is.title) : 'Замечаний нет.', is ? PLAIN[is.kind] || is.text : 'По названию закон ни с чем не пересекается.', is ? 'Это предварительный вывод.' : null]; }
+    if (s === 'city') { const ids = ALLIDS(); return ['Это город законов Казахстана.', 'Каждое здание — ведомство, этаж — подсфера, окно — закон.', `Всего здесь ${zak(ids.length)}.`, `Красные окна — замечания или проверка. Таких ${num(ids, 'red')}.`, `Оранжевые — смежные акты. Их ${num(ids, '1')}.`]; }
+    if (s === 'dir') { const d = cur.d, ids = d.towers.flatMap(lawsOf), top = d.towers.slice().sort((a, b) => probT(b) - probT(a))[0], n = num(ids, 'bad'); return [`Квартал «${d.name}».`, `Здесь ${vedN(d.towers.length)} и ${zak(ids.length)}.`, n ? `Проблемных ${n}.` : 'Замечаний нет.', probT(top) ? `Больше всего у ведомства ${top.m.short}: ${probT(top)}.` : null]; }
+    if (s === 'house') { const t = cur.t, ids = lawsOf(t), a = num(ids, 'bad'), rs = reasons(ids); return [dot(t.m.name), `Здесь ${zak(ids.length)} на ${t.subs.length} ${plural(t.subs.length, 'этаже', 'этажах', 'этажах')}.`, a ? `Проблемных ${a}.` : 'Замечаний нет.', rs.length ? `Чаще всего они ${WHYN[rs[0].f]}. Таких ${rs[0].n}.` : null, `Этажи: ${t.subs.slice(0, 4).map(x => x.name.toLowerCase()).join('; ')}.`]; }
+    if (s === 'in') { const so = cur.t.subs[cur.f], a = so.laws.filter(id => LAW[id].risk > 0), k = a.length ? so.laws.indexOf(a[0]) + 1 : 0; return [`Этаж ${cur.f + 1}, подсфера «${so.name}».`, `Здесь ${zak(so.n)}.`, a.length ? `Проблемных ${a.length}.` : 'Замечаний нет.', a.length ? dot(`Например, лист ${k}: ` + cut(LAW[a[0]].t, 10)) : null]; }
+    if (s === 'law') { const l = LAW[cur.id], is = (l.issues || [])[0]; return [dot(cut(l.t, 18)), dot(l._sub.tower.m.name), dot(CT.STAT[l.st] || ''), is ? dot(is.title) : 'Замечаний нет.', is ? PLAIN[is.kind] || is.text : 'По названию закон ни с чем не пересекается.', is ? 'Это вывод ИИ по названию, его нужно сверить.' : null]; }
     if (s === 'list') { const L = cur.l; return [dot(L.title), `Здесь ${zak(L.ids.length)}.`, 'Первые из них:', ...L.ids.slice(cur.p * PER, cur.p * PER + 3).map(id => dot(cut(LAW[id].t, 11)))]; }
     if (INTRO[s]) return [TITLES[s] + '.', INTRO[s]];
     if (s === 'guide') { const g = guideStep(cur.i); return [g.t + '.', g.l]; }
@@ -1233,82 +1188,69 @@ VR = (() => {
     else if (hit(id.t)) { if (canHear()) voiceWake(); } else if (hit(9)) { if (cur.s === 'menu') back(); else show({ s: 'menu' }); } else if (hit(8)) recenter();
     if (cur.s === 'in' && !ui.lifting && !fadeTo) { const u = hit(7) || hit(12) ? 1 : hit(6) || hit(13) ? -1 : 0; if (u) { J.used = 1; run({ act: 'lift', d: u }); } }   /* этаж выше и ниже: L2/R2 и стрелки */
     /* левый стик на себя — назад, пока открыт дом или карточка (в городе он просто везёт назад) */
-    if (cur.s !== 'city' && (opened(place) || ui.modal) && DZ(g.axes[1]) > .6) { if ((J.bk = (J.bk || 0) + 1) === 14) { J.used = 1; back(); } } else J.bk = 0;
+    if (cur.s !== 'city' && DZ(g.axes[1]) > .6) { if ((J.bk = (J.bk || 0) + 1) === 14) { J.used = 1; back(); } } else J.bk = 0;
     J.b = g.buttons.map(b => b.pressed);
     J.mx = DZ(g.axes[0]); J.my = DZ(g.axes[1]); J.up = std ? (g.buttons[7] ? g.buttons[7].value : 0) - (g.buttons[6] ? g.buttons[6].value : 0) : 0;
     /* правый стик поворачивает шагом через мягкое затемнение: плавное вращение всего мира укачивает */
-    const r = DZ(g.axes[2]); if (Math.abs(r) > .6 && !J.turn && !fadeTo && !FL) { J.turn = 1; const s = -Math.sign(r) * 30 * D2R; fade(() => { P.base += s; }, 9); } else if (Math.abs(r) < .3) J.turn = 0;
+    const r = DZ(g.axes[2]); if (Math.abs(r) > .6 && !J.turn && !fadeTo && !FL) { J.turn = 1; const s = -Math.sign(r) * 30 * D2R; fade(() => { P.turn += s; pillsOn(); }, 9); } else if (Math.abs(r) < .3) J.turn = 0;
   }
   function move(dt) {
-    if (FL) { ui.vig.material.opacity += ((FL.v || 0) * .72 - ui.vig.material.opacity) * Math.min(1, dt * 4); ui.vig.visible = ui.vig.material.opacity > .02; return; }
-    if (opened(place)) { ui.vig.visible = false; P.vx = P.vz = P.vy = 0; return; }
-    const free = !ui.modal && worldFade < .3, sp = clamp(P.y * .6, 40, 260), y = P.base + H.yaw, fx = -Math.sin(y), fz = -Math.cos(y);
-    const mx = free ? J.mx || 0 : 0, my = free ? -(J.my || 0) : 0, e = Math.min(1, dt * 3.2);
-    P.vx += ((fx * my - fz * mx) * sp - P.vx) * e; P.vz += ((fz * my + fx * mx) * sp - P.vz) * e; P.vy += ((free ? J.up || 0 : 0) * sp * .6 - P.vy) * e;
-    const v = Math.hypot(P.vx, P.vz, P.vy); if (v > .4) { const n = WK.collide(P.x + P.vx * dt, P.z + P.vz * dt); P.x = n[0]; P.z = n[1]; P.y = clamp(P.y + P.vy * dt, 9, 620); }
-    ui.vig.material.opacity += (clamp(v / sp, 0, 1) * .85 - ui.vig.material.opacity) * Math.min(1, dt * 5); ui.vig.visible = ui.vig.material.opacity > .02;
-    if (v > 1 && place && place.k === 'house' && (cur.s === 'house' || cur.s === 'guide') && Math.hypot(P.x - place.t.x, P.z - place.t.z) > place.t.h * 1.12 + 420) { place = { k: 'free' }; cur = { s: 'city' }; hist = []; ui.main.dead = true; ui.dying.push(ui.main); ui.main = null; }
+    const want = FL && !FL.wait ? .34 : 0; ui.vig.material.opacity += (want - ui.vig.material.opacity) * Math.min(1, dt * 4); ui.vig.visible = ui.vig.material.opacity > .02;
   }
 
   /* ═══ касания, мышь, клавиши ═══ */
   let drag = null;
   const own = e => { if (!on) return false; if (e.target && (e.target.id === 'vr-x')) return false; e.stopImmediatePropagation(); return true; };
-  walk.addEventListener('pointerdown', e => { if (!own(e)) return; drag = { x: e.clientX, y: e.clientY, m: 0 }; }, true);
-  walk.addEventListener('pointermove', e => { if (!own(e) || !drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.m += Math.abs(dx) + Math.abs(dy); if (!H.raw && drag.m > 4) { H.my += dx * .0042; H.mp = clamp(H.mp + dy * .0042, -1.35, 1.35); } }, true);
-  walk.addEventListener('pointerup', e => { if (!own(e)) return; const d = drag; drag = null; if (d && d.m < 9) { if (TOUCH && !document.fullscreenElement) full(); tapNow(); } }, true);
-  walk.addEventListener('pointercancel', e => { if (own(e)) drag = null; }, true);
-  ['wheel', 'pointerleave', 'contextmenu', 'touchstart', 'touchmove'].forEach(n => walk.addEventListener(n, e => { if (own(e) && e.cancelable && n !== 'touchstart') e.preventDefault(); }, { capture: true, passive: false }));
+  stage.addEventListener('pointerdown', e => { if (!own(e)) return; drag = { x: e.clientX, y: e.clientY, m: 0 }; }, true);
+  stage.addEventListener('pointermove', e => { if (!own(e) || !drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.m += Math.abs(dx) + Math.abs(dy); if (!H.raw && drag.m > 4) { H.my += dx * .0042; H.mp = clamp(H.mp + dy * .0042, -1.35, 1.35); } }, true);
+  stage.addEventListener('pointerup', e => { if (!own(e)) return; const d = drag; drag = null; if (d && d.m < 9) { if (TOUCH && !document.fullscreenElement) full(); tapNow(); } }, true);
+  stage.addEventListener('pointercancel', e => { if (own(e)) drag = null; }, true);
+  ['wheel', 'pointerleave', 'contextmenu', 'touchstart', 'touchmove'].forEach(n => stage.addEventListener(n, e => { if (own(e) && e.cancelable && n !== 'touchstart') e.preventDefault(); }, { capture: true, passive: false }));
   addEventListener('keydown', e => {
+    if (!on && e.key === 'Escape' && !$('vrs').hidden) { e.stopImmediatePropagation(); sheetOff(); return; }
     if (!on || e.ctrlKey || e.metaKey || e.altKey) return; e.stopImmediatePropagation(); const k = e.key;
     if (k === 'Escape') exit(); else if (k === 'Enter' || k === ' ') { e.preventDefault(); tapNow(); } else if (k === 'Backspace') { e.preventDefault(); back(); }
     else if (/^Arrow/.test(k) && !H.raw) { e.preventDefault(); H.my += k === 'ArrowLeft' ? .07 : k === 'ArrowRight' ? -.07 : 0; H.mp = clamp(H.mp + (k === 'ArrowUp' ? .07 : k === 'ArrowDown' ? -.07 : 0), -1.35, 1.35); }
   }, true);
 
   /* ═══ кадр ═══ */
-  const col = { c: null };
-  function anim(dt) {
-    const W = R.win, c = col.c || (col.c = new T.Color());
-    /* окна «дышат»: один мягкий вдох за три секунды, без вспышек и без ореола */
-    const tint = (im, arr, a, b) => { for (let i = 0; i < arr.length; i++) { const p = .5 + .5 * Math.sin(clock * 2.1 + arr[i].ph), v = .42 + .5 * p; im.setColorAt(i, c.setRGB(lerp(a[0], b[0], v), lerp(a[1], b[1], v), lerp(a[2], b[2], v))); } if (im.instanceColor) im.instanceColor.needsUpdate = true; };
-    if ((anim.n = (anim.n || 0) + 1) % 2 && !(MO && MO.a >= 1)) { tint(W.w, W.cw, W.o0, W.o1); tint(W.r, W.cr, W.r0, W.r1); }
-    for (const t of TOWERS) if (t._3.near && !(MO && MO.t === t)) t._3.near.visible = Math.hypot(P.x - t.x, P.z - t.z) < 620;
-    if (R.carMesh && place && place.k !== 'city') {
-      const o = anim.o || (anim.o = new T.Object3D());
-      for (const k of R.cars) { k.s += k.v * dt * k.dir * .6; if (k.s > k.d.L - 30) { k.s = k.d.L - 30; k.dir = -1; } else if (k.s < R0 + 20) { k.s = R0 + 20; k.dir = 1; }
-        o.position.set(k.d.ca * k.s - k.d.sa * k.lane, .6, k.d.sa * k.s + k.d.ca * k.lane); o.rotation.set(0, -k.d.ang + (k.dir > 0 ? 0 : Math.PI), 0); o.scale.set(k.long ? 36 : 24, k.long ? 13 : 8.4, 10); o.updateMatrix(); R.carMesh.setMatrixAt(k.i, o.matrix); }
-      R.carMesh.instanceMatrix.needsUpdate = true;
-    }
-    const inDir2 = place && place.k === 'dir' ? place.d : null, far = !!(place && (place.k === 'city' || inDir2) && (!ui.modal || FL));
-    for (const s of ui.names) { s.visible = !!inDir2 && !FL && !ui.modal && s.userData.t.dir === inDir2; if (s.visible) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = d * Math.tan(D2R) / 25; s.scale.set(s.userData.w * u, s.userData.h * u, 1); } }
-    for (const s of ui.pins) { s.visible = far; if (far) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = Math.max(26, d * Math.tan(2.5 * D2R)); s.scale.set(u, u, 1); } }
-    for (const s of ui.tags) { s.visible = far && s.userData.d !== inDir2; if (far) { const d = Math.hypot(s.position.x - P.x, s.position.y - P.y, s.position.z - P.z), u = d * Math.tan(D2R) / 25; s.scale.set(s.userData.w * u, s.userData.h * u, 1); } }
-  }
   function uiFrame(dt) {
-    if (FL) flyStep(dt); moFrame(dt);
+    flyFrame(dt);
     H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
     /* представиться или рассказать — когда уже прилетели */
     if (!FL && !ui.lifting && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
     /* переход: город мягко гаснет и загорается уже на новом месте; карточка при этом не дёргается */
     if (worldFade !== fadeTo) { worldFade = fadeTo ? Math.min(1, worldFade + dt * fadeV) : Math.max(0, worldFade - dt * fadeV * .75); if (worldFade >= 1 && fadeTo) { const cb = fadeCb; fadeCb = null; if (cb) cb(); fadeTo = 0; } }
     const want = Math.max(ui.modal && !FL && !ui.lifting ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade, ui.dimA); ui.dim.visible = ui.dim.material.opacity > .01;
-    /* в полёте карточки нет; у дома плашка бледнеет, пока смотрят на окно, и не мешает подписи */
+    /* в полёте карточки нет; плашка бледнеет, пока смотрят на здание или лист, и не мешает подписи */
     const faint = G.now && !G.now.p && !G.now.mute && G.now.label && (G.pr || 0) > 0;
-    for (const p of [ui.main, cap.p, ...ui.side]) if (p) { p.a = (FL || ui.lifting) && p !== cap.p ? 0 : Math.min(1, p.a + dt * (p === cap.p ? 4 : 2.4)); p.k = (p.k == null ? 1 : p.k) + ((faint && (p.low || p.off) ? .1 : 1) - (p.k == null ? 1 : p.k)) * Math.min(1, dt * 9); p.me.material.opacity = p.a * p.k; }
+    for (const p of [ui.main, cap.p, ...ui.side, ...ui.pills]) if (p) { p.a = (FL || ui.lifting || (p.pill && worldFade > .3)) && p !== cap.p ? 0 : Math.min(1, p.a + dt * (p === cap.p ? 4 : 2.4)); p.k = (p.k == null ? 1 : p.k) + ((faint && (p.low || p.off) ? .1 : 1) - (p.k == null ? 1 : p.k)) * Math.min(1, dt * 9); p.me.material.opacity = p.a * p.k; }
     ui.dying = ui.dying.filter(p => { p.a -= dt * 7; p.me.material.opacity = Math.max(0, p.a); if (p.a <= 0) { kill(p); return false; } return true; });
     if (cap.p && (cap.left -= dt) <= 0) { cap.p.dead = true; ui.dying.push(cap.p); cap.p = null; cap.t = ''; }
+    /* меню у ног: над городом — ниже, чтобы не закрывать кварталы */
+    const mp = (P.gal ? -38 : place && place.k === 'house' ? -40 : -44) * D2R; if (Math.abs(mp - ui.menuP) > 1e-4) { ui.menuP += (mp - ui.menuP) * Math.min(1, dt * 3); if (Math.abs(mp - ui.menuP) < 1e-3) ui.menuP = mp; ui.menu.pitch = ui.menuP; put(ui.menu); }
     /* отвернулись надолго — карточка и меню плавно подъезжают следом */
     const off = wrapA(H.yaw - ui.menuYaw), lowLook = H.pitch < -19 * D2R; if (Math.abs(off) > 30 * D2R && !lowLook) ui.mv = 1; else if (Math.abs(off) < 3 * D2R || lowLook) ui.mv = 0;
     if (ui.mv) ui.menuYaw += off * Math.min(1, dt * 2.5); if (Math.abs(wrapA(ui.menu.yaw - ui.menuYaw)) > 1e-4) { ui.menu.yaw = ui.menuYaw; put(ui.menu); }
     for (const p of ui.side) if (ui.main && Math.abs(p.yaw - ui.main.yaw - p.off) > 1e-4) { p.yaw = ui.main.yaw + p.off; put(p); }
-    if (ui.main && !FL) { const o = wrapA(H.yaw - ui.main.yaw); if (Math.abs(o) > 48 * D2R) ui.pt = (ui.pt || 0) + dt; else if (!ui.pm) ui.pt = 0; if (ui.pt > 1.1) ui.pm = 1; if (ui.pm) { ui.main.yaw += o * Math.min(1, dt * 2.5); ui.yaw = ui.main.yaw; put(ui.main); if (Math.abs(o) < 3 * D2R) { ui.pm = 0; ui.pt = 0; } } }
+    if (ui.main && !FL && !ui.main.low) { const o = wrapA(H.yaw - ui.main.yaw); if (Math.abs(o) > 48 * D2R) ui.pt = (ui.pt || 0) + dt; else if (!ui.pm) ui.pt = 0; if (ui.pt > 1.1) ui.pm = 1; if (ui.pm) { ui.main.yaw += o * Math.min(1, dt * 2.5); ui.yaw = ui.main.yaw; put(ui.main); if (Math.abs(o) < 3 * D2R) { ui.pm = 0; ui.pt = 0; } } }
+  }
+  /* сайт живёт как обычно (люди, машины, раскрытие этажей), только смотрим мы его глазами */
+  function world(dt) {
+    CT.step(dt);
+    const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; for (const s of G2.sheets) if (s.glow) s.glow.material.opacity = .72; }   /* без мигания подсветки */
+    pose(); ui.h.quaternion.copy(H.q);
   }
   /* если телефон не успевает, понижаем чёткость, а не плавность */
   const Q = { n: 0, s: 0 };
   function perf(dt) { if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0; if (a > .024 && E.rs > .5) { E.rs = Math.max(.5, E.rs - .12); optics(); } }
   function frame(dt) {
     if (!on) return; clock += dt; NOW = (performance.now() - T0) / 1000;
-    head(dt); pad(); if (!on) return; move(dt); uiFrame(dt); anim(dt); gaze(dt); if (!on) return; voiceBeat(); if (!api.skip) render(); perf(dt);
+    head(dt); pad(); if (!on) return; world(dt); move(dt); uiFrame(dt); gaze(dt); if (!on) return; voiceBeat(); if (!api.skip) render(); perf(dt);
     if (!api.warned && TOUCH && !H.raw && clock > 3 && !api.fixed) { api.warned = 1; caption('Датчик поворота молчит. Ведите пальцем по экрану.', 6); }
   }
-  return Object.assign(api, { mo: () => MO, flying: () => !!FL || !!ui.lifting, px: M_PX, open: openLaw, frame, ask, enter, exit, heard, run, ui, H, P, G, V, E, C, cap, J, optics, recenter, state: () => ({ cur, hist: hist.length, list, law, place, worldFade, modal: ui.modal, say: ui.say, texts: (ui.main ? ui.main.texts : []).concat(MO && !MO.out ? [MO.f < 0 ? `${MO.t.m.short}. ${zak(MO.t.n)}` : `${MO.t.subs[MO.f].name}. ${zak(MO.t.subs[MO.f].n)}`] : [], cap.t ? [cap.t] : []), hits: ui.main ? ui.main.hits.map(h => h.b.id) : [] }) });
+  let last = 0;
+  function loop(now) { if (!on) return; const ms = now - last; last = now; if (!api.hold) frame(Math.min(.05, Math.max(0, ms / 1000))); requestAnimationFrame(loop); }
+  return Object.assign(api, { list: () => list, flying: () => !!FL || !!ui.lifting, px: M_PX, open: openLaw, frame, ask, enter, exit, heard, run, ui, H, P, G, V, E, C, cap, J, optics, recenter, pose, aim: aimSite, look, data: () => ({ LAW, TOWERS, DIRS, TMAP }),
+    state: () => ({ cur, hist: hist.length, list, law, place, worldFade, modal: ui.modal, say: ui.say, level: CT.S0.level, gal: P.gal, texts: (ui.main ? ui.main.texts : []).concat(ui.pills.flatMap(p => p.texts), cap.t ? [cap.t] : []), hits: ui.main ? ui.main.hits.map(h => h.b.id) : [], menu: ui.menu ? ui.menu.texts : [] }) });
 })();
