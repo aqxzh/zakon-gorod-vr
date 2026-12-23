@@ -224,6 +224,21 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}td .lnk{color:var(
   #reg header{padding:16px 60px 10px 15px}.flt{padding:0 15px 12px}.flt select{flex:1 1 44%;max-width:none}
   table{min-width:0}thead{display:none}tr{display:block;padding:10px 15px;border-bottom:1px solid var(--line)}td{display:block;border:0;padding:1px 0!important;font-size:13px;color:var(--mut)}td:nth-child(2){font-size:14.5px;color:var(--ink)}
 }
+/* ——— главный экран: город или очки ——— */
+#home{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:var(--bg);overflow:auto}
+#home[hidden]{display:none}body.home #boot div{visibility:hidden}
+#home .hm{width:min(620px,100%);text-align:center}
+#home .hk{margin:0 0 6px;color:var(--mut);font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+#home h1{margin:0 0 12px;font-size:clamp(30px,6vw,44px);font-weight:700;line-height:1.1;color:var(--ink)}
+#home .hs{margin:0 auto 30px;max-width:470px;color:var(--mut);font-size:16px;line-height:1.5}
+#home .hb{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#home .hc{display:flex;flex-direction:column;align-items:center;gap:6px;padding:26px 16px 22px;border:1px solid var(--line);border-radius:var(--r);background:var(--solid);color:var(--ink);box-shadow:var(--shadow);cursor:pointer;font:inherit;transition:transform .15s,box-shadow .15s}
+#home .hc:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 6px 18px rgba(20,26,34,.2)}
+#home .hc.pri{background:var(--bar);border-color:var(--bar);color:var(--barink)}
+#home .hc svg{width:42px;height:42px;margin-bottom:6px}#home .hc span{display:flex;flex-direction:column;gap:5px}#home .hc b{font-size:18px;font-weight:600}#home .hc small{font-size:13px;opacity:.72}
+#home .hc:disabled{opacity:.5;cursor:default}
+#home .hn{margin:22px 0 0;color:var(--mut);font-size:13.5px;min-height:20px}
+@media(max-width:560px){#home .hb{grid-template-columns:1fr}#home .hc{flex-direction:row;padding:18px;gap:14px;text-align:left}#home .hc svg{margin:0;width:36px;height:36px;flex:none}#home .hc b{display:block}#home .hc small{display:block;margin-top:2px}}
 /* ——— режим очков ——— */
 #bVR{position:fixed;right:18px;bottom:105px;z-index:5;height:40px;padding:0 12px 0 10px;display:flex;align-items:center;gap:7px;background:var(--bar);border-color:var(--barline);color:var(--barink);font-weight:500;font-size:13.5px}#bVR:hover{background:var(--bar2)}#bVR svg{width:19px;height:19px}
 @media(max-width:820px){#bVR{right:10px;bottom:101px;padding:0 10px}#bVR span{display:none}}
@@ -280,6 +295,16 @@ body.vr .vr-note:not([hidden]){display:block;position:absolute;left:50%;bottom:1
   <label class="vrc"><input type="checkbox" id="vrs-v" checked><span>Управлять голосом <small id="vrs-vn">Речь распознаёт сам телефон или браузер; сайт её не сохраняет.</small></span></label>
   <div class="acts"><button class="pri" id="vrs-go">Начать</button><button class="sec2" id="vrs-c">Отмена</button></div>
   <p class="vrn" id="vrs-n" hidden></p>
+</div></div>
+<div id="home" role="dialog" aria-modal="true" aria-labelledby="home-h"><div class="hm">
+  <p class="hk">Законы Казахстана</p>
+  <h1 id="home-h">Город законов</h1>
+  <p class="hs">348 законов в виде города: квартал — сфера, здание — ведомство, этаж — подсфера, окно — закон.</p>
+  <div class="hb">
+    <button id="home-city" class="hc pri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V9l5-3v15M10 21V4l9 4v13M13 10h3M13 13.5h3M13 17h3M7 12h1M7 15.5h1"/></svg><span><b>Открыть город</b><small>На экране, мышью или пальцем</small></span></button>
+    <button id="home-vr" class="hc" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16a2 2 0 012 2v7a2 2 0 01-2 2h-4.2l-2.3-3a1.9 1.9 0 00-3 0L8.2 18H4a2 2 0 01-2-2V9a2 2 0 012-2z"/><circle cx="7.5" cy="12" r="1.8"/><circle cx="16.5" cy="12" r="1.8"/></svg><span><b>Смотреть в очках</b><small>Телефон и картонные очки</small></span></button>
+  </div>
+  <p class="hn" id="home-n">Город загружается…</p>
 </div></div>
 <div id="boot"><div><h2 id="bT">Строим город…</h2><p id="bP">348 законов, 22 здания.</p></div></div>
 <script>
@@ -859,10 +884,18 @@ var VR = (() => {
   function soften(v) {
     const G = CT.G;
     if (v) {
-      keep = { bg: G.bg.visible, gbg: G.scene.background, np: CT.LIFE.nPeople, nc: CT.LIFE.nCars };
+      const W = CT.WINM, gm = W.glass.material;
+      keep = { bg: G.bg.visible, gbg: G.scene.background, np: CT.LIFE.nPeople, nc: CT.LIFE.nCars, fs: gm.fragmentShader, halo: W.halo.visible };
       G.bg.visible = false; G.scene.background = new T.Color(); galBg();
-      CT.LIFE.nPeople = Math.min(keep.np, 60); CT.LIFE.nCars = Math.min(keep.nc, 18);
+      CT.LIFE.nPeople = Math.min(keep.np, 20); CT.LIFE.nCars = Math.min(keep.nc, 8);      /* меньше мелочи, которая мельтешит, — и телефону легче */
+      /* в очках окна не мигают и не светятся: на сайте мерцание и ореол красиво, а в линзах это как пожар и режет глаза.
+         Цвет окна (красное, оранжевое, светлое) остаётся — по нему видно состояние закона */
+      gm.fragmentShader = gm.fragmentShader.replace('float br=.5+.5*sin(uT*1.7+vP.y*3.9);', 'float br=.35;')
+        .replace('mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s)', 'mix(vec3(.46,.45,.42),vec3(.58,.57,.52),s)')
+        .replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8');
+      gm.needsUpdate = true; W.halo.visible = false;
     } else if (keep) {
+      const W = CT.WINM, gm = W.glass.material; gm.fragmentShader = keep.fs; gm.needsUpdate = true; W.halo.visible = keep.halo;
       G.bg.visible = keep.bg; G.scene.background = keep.gbg; CT.LIFE.nPeople = keep.np; CT.LIFE.nCars = keep.nc; keep = null;
     }
   }
@@ -918,7 +951,7 @@ var VR = (() => {
      Размер экрана браузер не сообщает, но у телефонов 1 css-пиксель ≈ 0,162 мм — этого достаточно,
      остальное поправляется в «Помощь» → «Глаза и свет». */
   const LENS = { sep: 64, scr: 39, k1: .34, k2: .55 };        /* очки Cardboard v2 */
-  const E = { rt: [null, null], cam: null, w: 0, h: 0, b: [null, null], rs: .85, scene: null, ortho: null, mesh: [null, null] };
+  const E = { rt: [null, null], cam: null, w: 0, h: 0, b: [null, null], rs: 1, scene: null, ortho: null, mesh: [null, null] };
   const bend = r2 => C.lens ? 1 + LENS.k1 * r2 + LENS.k2 * r2 * r2 : 1;
   function resize() {
     if (!on) return;
@@ -927,7 +960,7 @@ var VR = (() => {
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
     stage.style.transform = cssTurn === 90 ? `translate(${iw}px,0) rotate(90deg)` : cssTurn === 270 ? `translate(0,${ih}px) rotate(270deg)` : cssTurn === 180 ? `translate(${iw}px,${ih}px) rotate(180deg)` : 'none';
     E.w = w; E.h = h;
-    R3.setPixelRatio(Math.min(devicePixelRatio || 1, 2.5)); R3.setSize(w, h, false);
+    R3.setPixelRatio(Math.min(devicePixelRatio || 1, 3)); R3.setSize(w, h, false);
     optics();
   }
   function optics() {
@@ -964,7 +997,7 @@ var VR = (() => {
 
   /* где стоит человек: берётся из камеры сайта (view), только ближе и ниже, чтобы голову держать прямо.
      base — куда повёрнут «стул» (как камера сайта), turn — поворот джойстиком, zoom — «ближе/дальше» */
-  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, kd: .52, ke: .55, elm: 24 };
+  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, kd: .52, kc: .32, ke: .62, elm: 28 };
   let place = null, worldFade = 0, fadeTo = 0, fadeCb = null, fadeV = 3;
   let fN = 0;
   function pose() {
@@ -972,10 +1005,11 @@ var VR = (() => {
     if (G.on) { P.gal = true; P.x = P.y = 0; P.z = -(G.R || 6) * (G.sheets.some(s => s.y < 0) ? .12 : .3); P.base = P.turn; P.sep = .064; return; }      /* в галерее стоим ближе к листам: так их легче читать */
     P.gal = false; const v = CT.view;
     /* приподнятый вид сайта становится пологим: центр того, что видно, — чуть ниже линии взгляда */
-    const el = clamp(v.pitch * P.ke, 9 * D2R, P.elm * D2R), d = v.dist * P.kd * P.zoom, cp = Math.cos(el);
+    /* над городом стоим ближе (город крупнее), у здания — как раньше */
+    const el = clamp(v.pitch * P.ke, 9 * D2R, P.elm * D2R), kd = P.kd + (P.kc - P.kd) * clamp((v.dist - 150) / 410, 0, 1), d = v.dist * kd * P.zoom, cp = Math.cos(el);
     P.x = v.tx + d * Math.sin(v.yaw) * cp; P.y = v.ty + d * Math.sin(el); P.z = v.tz + d * Math.cos(v.yaw) * cp;
     P.base = v.yaw + P.turn; P.d = d; P.el = el;
-    P.sep = clamp(d * .012, .12, 6);                       /* объём: с высоты глаза «шире», иначе город плоский */
+    P.sep = clamp(d * .008, .1, 4);                       /* объём: с высоты глаза «шире», иначе город плоский */
   }
   const eyeSep = () => P.sep;
 
@@ -985,7 +1019,7 @@ var VR = (() => {
     const world = P.gal ? CT.G.scene : CT.scene, c = E.cam, near = P.gal ? .05 : clamp(P.d * .02, .4, 6), far = P.gal ? 200 : 6000;
     const u = E.ui, un = .05;
     c.quaternion.copy(q); u.quaternion.copy(H.q); u.position.set(0, 0, 0);
-    if (++fN % 6 === 0 && !P.gal) R3.shadowMap.needsUpdate = true;
+    if (++fN % 20 === 0 && !P.gal) R3.shadowMap.needsUpdate = true;
     R3.autoClear = false;
     for (let e = 0; e < 2; e++) {
       const b = E.b[e], o = (e ? .5 : -.5) * s * DEPTH[C.depth], ou = (e ? .5 : -.5) * .064 * DEPTH[C.depth];
@@ -996,7 +1030,7 @@ var VR = (() => {
       u.projectionMatrix.makePerspective(b.l * un, b.r * un, b.t * un, b.b * un, un, 100); u.projectionMatrixInverse.copy(u.projectionMatrix).invert(); u.updateMatrixWorld();
       R3.clearDepth(); R3.render(OV, u);
     }
-    E.mesh.forEach(m => { m.material.uniforms.k.value = CT.dark ? 1 : .84; });
+    E.mesh.forEach(m => { m.material.uniforms.k.value = CT.dark ? .9 : .76; });
     R3.setRenderTarget(null); R3.autoClear = true; R3.render(E.scene, E.ortho);
   }
   /* камера сайта смотрит туда же, куда голова: так выбор зданий, этажей и листов работает тем же кодом, что и мышью */
@@ -1973,13 +2007,13 @@ var VR = (() => {
   }
   /* сайт живёт как обычно (люди, машины, раскрытие этажей), только смотрим мы его глазами */
   function world(dt) {
-    CT.step(dt);
+    CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
     const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; for (const s of G2.sheets) if (s.glow) s.glow.material.opacity = .72; }   /* без мигания подсветки */
     pose(); ui.h.quaternion.copy(H.q);
   }
   /* если телефон не успевает, понижаем чёткость, а не плавность */
   const Q = { n: 0, s: 0 };
-  function perf(dt) { if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0; if (a > .024 && E.rs > .5) { E.rs = Math.max(.5, E.rs - .12); optics(); } }
+  function perf(dt) { if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0; if (a > .03 && E.rs > .7) { E.rs = Math.max(.7, E.rs - .1); optics(); } }
   function frame(dt) {
     if (!on) return; clock += dt; NOW = (performance.now() - T0) / 1000;
     head(dt); pad(); if (!on) return; world(dt); move(dt); uiFrame(dt); gaze(dt); if (!on) return; voiceBeat(); if (!api.skip) render(); perf(dt);
@@ -1991,7 +2025,14 @@ var VR = (() => {
     state: () => ({ cur, hist: hist.length, list, law, place, worldFade, modal: ui.modal, say: ui.say, level: CT.S0.level, gal: P.gal, texts: (ui.main ? ui.main.texts : []).concat(ui.pills.flatMap(p => p.texts), cap.t ? [cap.t] : []), hits: ui.main ? ui.main.hits.map(h => h.b.id) : [], menu: ui.menu ? ui.menu.texts : [] }) });
 })();
 </script>
-<script>document.querySelectorAll('[data-vr]').forEach(function(b){b.onclick=function(){if(window.VR&&window.cityReady)VR.ask();else alert('Режим очков не загрузился. Проверьте, что рядом с index.html лежат vr.js и vr-voice.js.');};});</script>
+<script>document.querySelectorAll('[data-vr]').forEach(function(b){b.onclick=function(){if(window.VR&&window.cityReady)VR.ask();else alert('Режим очков не загрузился. Проверьте, что рядом с index.html лежат vr.js и vr-voice.js.');};});
+/* главный экран: выбрать город или очки. Пока город строится, кнопка очков ждёт */
+(function(){var h=document.getElementById('home'),n=document.getElementById('home-n'),v=document.getElementById('home-vr'),c=document.getElementById('home-city');document.body.classList.add('home');
+function off(){h.hidden=true;document.body.classList.remove('home');}
+c.onclick=off;v.onclick=function(){off();if(window.VR)VR.ask();};
+var t=setInterval(function(){var b=document.getElementById('boot');
+if(window.cityReady){clearInterval(t);v.disabled=false;n.textContent=window.VR?'':'Режим очков не загрузился: рядом с index.html нужны vr.js и vr-voice.js.';if(!window.VR)v.disabled=true;c.focus();}
+else if(b&&b.className===''&&document.getElementById('bT').textContent!=='Строим город…'){clearInterval(t);off();}},150);})();</script>
 <script type="module">
 import * as THREE from 'three';
 /* План города: участки, улицы, полосы, тротуары (рассчитан так, чтобы ничего не пересекалось) */

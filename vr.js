@@ -123,10 +123,18 @@ var VR = (() => {
   function soften(v) {
     const G = CT.G;
     if (v) {
-      keep = { bg: G.bg.visible, gbg: G.scene.background, np: CT.LIFE.nPeople, nc: CT.LIFE.nCars };
+      const W = CT.WINM, gm = W.glass.material;
+      keep = { bg: G.bg.visible, gbg: G.scene.background, np: CT.LIFE.nPeople, nc: CT.LIFE.nCars, fs: gm.fragmentShader, halo: W.halo.visible };
       G.bg.visible = false; G.scene.background = new T.Color(); galBg();
-      CT.LIFE.nPeople = Math.min(keep.np, 60); CT.LIFE.nCars = Math.min(keep.nc, 18);
+      CT.LIFE.nPeople = Math.min(keep.np, 20); CT.LIFE.nCars = Math.min(keep.nc, 8);      /* меньше мелочи, которая мельтешит, — и телефону легче */
+      /* в очках окна не мигают и не светятся: на сайте мерцание и ореол красиво, а в линзах это как пожар и режет глаза.
+         Цвет окна (красное, оранжевое, светлое) остаётся — по нему видно состояние закона */
+      gm.fragmentShader = gm.fragmentShader.replace('float br=.5+.5*sin(uT*1.7+vP.y*3.9);', 'float br=.35;')
+        .replace('mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s)', 'mix(vec3(.46,.45,.42),vec3(.58,.57,.52),s)')
+        .replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8');
+      gm.needsUpdate = true; W.halo.visible = false;
     } else if (keep) {
+      const W = CT.WINM, gm = W.glass.material; gm.fragmentShader = keep.fs; gm.needsUpdate = true; W.halo.visible = keep.halo;
       G.bg.visible = keep.bg; G.scene.background = keep.gbg; CT.LIFE.nPeople = keep.np; CT.LIFE.nCars = keep.nc; keep = null;
     }
   }
@@ -182,7 +190,7 @@ var VR = (() => {
      Размер экрана браузер не сообщает, но у телефонов 1 css-пиксель ≈ 0,162 мм — этого достаточно,
      остальное поправляется в «Помощь» → «Глаза и свет». */
   const LENS = { sep: 64, scr: 39, k1: .34, k2: .55 };        /* очки Cardboard v2 */
-  const E = { rt: [null, null], cam: null, w: 0, h: 0, b: [null, null], rs: .85, scene: null, ortho: null, mesh: [null, null] };
+  const E = { rt: [null, null], cam: null, w: 0, h: 0, b: [null, null], rs: 1, scene: null, ortho: null, mesh: [null, null] };
   const bend = r2 => C.lens ? 1 + LENS.k1 * r2 + LENS.k2 * r2 * r2 : 1;
   function resize() {
     if (!on) return;
@@ -191,7 +199,7 @@ var VR = (() => {
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
     stage.style.transform = cssTurn === 90 ? `translate(${iw}px,0) rotate(90deg)` : cssTurn === 270 ? `translate(0,${ih}px) rotate(270deg)` : cssTurn === 180 ? `translate(${iw}px,${ih}px) rotate(180deg)` : 'none';
     E.w = w; E.h = h;
-    R3.setPixelRatio(Math.min(devicePixelRatio || 1, 2.5)); R3.setSize(w, h, false);
+    R3.setPixelRatio(Math.min(devicePixelRatio || 1, 3)); R3.setSize(w, h, false);
     optics();
   }
   function optics() {
@@ -228,7 +236,7 @@ var VR = (() => {
 
   /* где стоит человек: берётся из камеры сайта (view), только ближе и ниже, чтобы голову держать прямо.
      base — куда повёрнут «стул» (как камера сайта), turn — поворот джойстиком, zoom — «ближе/дальше» */
-  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, kd: .52, ke: .55, elm: 24 };
+  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, kd: .52, kc: .32, ke: .62, elm: 28 };
   let place = null, worldFade = 0, fadeTo = 0, fadeCb = null, fadeV = 3;
   let fN = 0;
   function pose() {
@@ -236,10 +244,11 @@ var VR = (() => {
     if (G.on) { P.gal = true; P.x = P.y = 0; P.z = -(G.R || 6) * (G.sheets.some(s => s.y < 0) ? .12 : .3); P.base = P.turn; P.sep = .064; return; }      /* в галерее стоим ближе к листам: так их легче читать */
     P.gal = false; const v = CT.view;
     /* приподнятый вид сайта становится пологим: центр того, что видно, — чуть ниже линии взгляда */
-    const el = clamp(v.pitch * P.ke, 9 * D2R, P.elm * D2R), d = v.dist * P.kd * P.zoom, cp = Math.cos(el);
+    /* над городом стоим ближе (город крупнее), у здания — как раньше */
+    const el = clamp(v.pitch * P.ke, 9 * D2R, P.elm * D2R), kd = P.kd + (P.kc - P.kd) * clamp((v.dist - 150) / 410, 0, 1), d = v.dist * kd * P.zoom, cp = Math.cos(el);
     P.x = v.tx + d * Math.sin(v.yaw) * cp; P.y = v.ty + d * Math.sin(el); P.z = v.tz + d * Math.cos(v.yaw) * cp;
     P.base = v.yaw + P.turn; P.d = d; P.el = el;
-    P.sep = clamp(d * .012, .12, 6);                       /* объём: с высоты глаза «шире», иначе город плоский */
+    P.sep = clamp(d * .008, .1, 4);                       /* объём: с высоты глаза «шире», иначе город плоский */
   }
   const eyeSep = () => P.sep;
 
@@ -249,7 +258,7 @@ var VR = (() => {
     const world = P.gal ? CT.G.scene : CT.scene, c = E.cam, near = P.gal ? .05 : clamp(P.d * .02, .4, 6), far = P.gal ? 200 : 6000;
     const u = E.ui, un = .05;
     c.quaternion.copy(q); u.quaternion.copy(H.q); u.position.set(0, 0, 0);
-    if (++fN % 6 === 0 && !P.gal) R3.shadowMap.needsUpdate = true;
+    if (++fN % 20 === 0 && !P.gal) R3.shadowMap.needsUpdate = true;
     R3.autoClear = false;
     for (let e = 0; e < 2; e++) {
       const b = E.b[e], o = (e ? .5 : -.5) * s * DEPTH[C.depth], ou = (e ? .5 : -.5) * .064 * DEPTH[C.depth];
@@ -260,7 +269,7 @@ var VR = (() => {
       u.projectionMatrix.makePerspective(b.l * un, b.r * un, b.t * un, b.b * un, un, 100); u.projectionMatrixInverse.copy(u.projectionMatrix).invert(); u.updateMatrixWorld();
       R3.clearDepth(); R3.render(OV, u);
     }
-    E.mesh.forEach(m => { m.material.uniforms.k.value = CT.dark ? 1 : .84; });
+    E.mesh.forEach(m => { m.material.uniforms.k.value = CT.dark ? .9 : .76; });
     R3.setRenderTarget(null); R3.autoClear = true; R3.render(E.scene, E.ortho);
   }
   /* камера сайта смотрит туда же, куда голова: так выбор зданий, этажей и листов работает тем же кодом, что и мышью */
@@ -1237,13 +1246,13 @@ var VR = (() => {
   }
   /* сайт живёт как обычно (люди, машины, раскрытие этажей), только смотрим мы его глазами */
   function world(dt) {
-    CT.step(dt);
+    CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
     const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; for (const s of G2.sheets) if (s.glow) s.glow.material.opacity = .72; }   /* без мигания подсветки */
     pose(); ui.h.quaternion.copy(H.q);
   }
   /* если телефон не успевает, понижаем чёткость, а не плавность */
   const Q = { n: 0, s: 0 };
-  function perf(dt) { if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0; if (a > .024 && E.rs > .5) { E.rs = Math.max(.5, E.rs - .12); optics(); } }
+  function perf(dt) { if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0; if (a > .03 && E.rs > .7) { E.rs = Math.max(.7, E.rs - .1); optics(); } }
   function frame(dt) {
     if (!on) return; clock += dt; NOW = (performance.now() - T0) / 1000;
     head(dt); pad(); if (!on) return; world(dt); move(dt); uiFrame(dt); gaze(dt); if (!on) return; voiceBeat(); if (!api.skip) render(); perf(dt);
