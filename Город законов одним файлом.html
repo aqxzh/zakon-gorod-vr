@@ -997,7 +997,7 @@ var VR = (() => {
 
   /* где стоит человек: берётся из камеры сайта (view), только ближе и ниже, чтобы голову держать прямо.
      base — куда повёрнут «стул» (как камера сайта), turn — поворот джойстиком, zoom — «ближе/дальше» */
-  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, kd: .52, kc: .32, ke: .62, elm: 28 };
+  const P = { x: 0, y: 0, z: 0, base: 0, turn: 0, zoom: 1, sep: 1, gal: false, ke: .62, elm: 28, elc: 22, K: [[50, 1.05], [100, .84], [170, .78], [205, .62], [300, .6], [559, .24]], orb: 0 };
   let place = null, worldFade = 0, fadeTo = 0, fadeCb = null, fadeV = 3;
   let fN = 0;
   function pose() {
@@ -1006,11 +1006,14 @@ var VR = (() => {
     P.gal = false; const v = CT.view;
     /* приподнятый вид сайта становится пологим: центр того, что видно, — чуть ниже линии взгляда */
     /* над городом стоим ближе (город крупнее), у здания — как раньше */
-    const el = clamp(v.pitch * P.ke, 9 * D2R, P.elm * D2R), kd = P.kd + (P.kc - P.kd) * clamp((v.dist - 150) / 410, 0, 1), d = v.dist * kd * P.zoom, cp = Math.cos(el);
+    const ec = clamp((v.dist - 300) / 259, 0, 1), el = clamp(v.pitch * P.ke, 9 * D2R, (P.elm + (P.elc - P.elm) * ec * ec * (3 - 2 * ec)) * D2R), d = v.dist * kdOf(v.dist) * P.zoom, cp = Math.cos(el);
     P.x = v.tx + d * Math.sin(v.yaw) * cp; P.y = v.ty + d * Math.sin(el); P.z = v.tz + d * Math.cos(v.yaw) * cp;
     P.base = v.yaw + P.turn; P.d = d; P.el = el;
     P.sep = clamp(d * .008, .1, 4);                       /* объём: с высоты глаза «шире», иначе город плоский */
   }
+  /* во сколько раз ближе камеры сайта: здание — целиком, вместе с подписями этажей; квартал — целиком, с запасом по бокам (в очках поле зрения шире);
+     над городом — ближе, чтобы город был крупным. Между ними — плавно, поэтому и перелёты плавные */
+  function kdOf(x) { const K = P.K; if (x <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (x <= K[i][0]) { const a = K[i - 1], b = K[i], t = (x - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * t * t * (3 - 2 * t); } return K[K.length - 1][1]; }
   const eyeSep = () => P.sep;
 
   /* рисуем: город (или галерею этажа) на каждый глаз, сверху — карточки и меню */
@@ -1130,6 +1133,12 @@ var VR = (() => {
   /* луч взгляда → точка на панели (в точках холста) */
   function onPanel(p, yaw, pitch) {
     const cp = Math.cos(pitch); tmpV.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+    if (p.ry) {                                           /* панель повёрнута как соседняя (кнопки у меню): пересекаем луч с её плоскостью */
+      const q = p.me.quaternion, n = new T.Vector3(0, 0, 1).applyQuaternion(q), den = tmpV.dot(n); if (den > -1e-4) return null;
+      const t = p.me.position.dot(n) / den; if (t < .05) return null;
+      const h = tmpV.clone().multiplyScalar(t).sub(p.me.position).applyQuaternion(q.clone().invert());
+      return { x: (h.x + p.w / 2) / M_PX, y: (p.h / 2 - h.y) / M_PX };
+    }
     const cy = Math.cos(-p.yaw), sy = Math.sin(-p.yaw), x1 = tmpV.x * cy + tmpV.z * sy, z1 = -tmpV.x * sy + tmpV.z * cy;
     const c2 = Math.cos(-p.pitch), s2 = Math.sin(-p.pitch), y2 = tmpV.y * c2 - z1 * s2, z2 = tmpV.y * s2 + z1 * c2;
     if (z2 > -.05) return null;
@@ -1197,7 +1206,7 @@ var VR = (() => {
     QX = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2); ZA = new T.Vector3(0, 0, 1); YA = new T.Vector3(0, 1, 0); tmpV = new T.Vector3(); tmpQ = new T.Quaternion();
     H.q = null; H.raw = null; H.my = H.mp = 0; H.yaw0 = null; H.flat = true; H.side = false; H.ang = 0; cssTurn = turnWant = 0;
     OV = new T.Scene();
-    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.pills = []; ui.lifting = 0; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; ui.menuP = -40 * D2R; cap.p = null;
+    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.pills = []; ui.orbs = []; P.orb = 0; ui.lifting = 0; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; ui.menuP = -40 * D2R; cap.p = null;
     OV.add(ui.g); OV.add(ui.h);
     /* затемнение города под карточкой и при переходах */
     ui.dim = new T.Mesh(new T.PlaneGeometry(8, 8), flatMat({ color: 0x05090e, opacity: 1 })); ui.dim.position.z = -1; ui.dim.renderOrder = 1000; ui.dim.frustumCulled = false; ui.h.add(ui.dim);
@@ -1218,7 +1227,7 @@ var VR = (() => {
     /* рамка вокруг этажа, на который смотрят (здание подсвечивает сам сайт — кольцом на земле) */
     ui.w = new T.Group(); CT.scene.add(ui.w);
     ui.box = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1, 1, 1)), new T.LineBasicMaterial({ color: 0x2f4a68, transparent: true, opacity: .95, fog: false, depthTest: false })); ui.box.renderOrder = 990; ui.box.visible = false; ui.w.add(ui.box);
-    drawMenu();
+    drawMenu(); orbsOn();
   }
   function dropUI() {
     pillsOff();
@@ -1261,13 +1270,47 @@ var VR = (() => {
     if (pl.k === 'city') CT.goCity(); else if (pl.k === 'dir') CT.goSector(pl.d.id);
     else if (pl.k === 'house') { CT.goBuilding(pl.t.mk); CT.hideLabels(); }
     else if (pl.k === 'in') { CT.goFloor(pl.t.mk, pl.f); CT.G.goalYaw = CT.G.yaw = 0; numbers(); galBg(); }
-    CT.setHover(null); CT.setHi(null);
+    CT.setHover(null); CT.setHi(null); orbFix();
+  }
+  /* ═══ обойти город: смотреть с четырёх сторон ═══
+     Сторона запоминается: если смотрели на город сзади, то и в квартал, и к зданию прилетим с той же стороны. */
+  const Q4 = Math.PI / 2;
+  function orbFix() { const f = CT.flight; if (!f || !P.orb) return; f.b.yaw = f.a.yaw + wrapA(f.b.yaw + P.orb - f.a.yaw); CT.goal.yaw = f.b.yaw; }
+  const sideN = () => ((Math.round(P.orb / Q4) % 4) + 4) % 4 + 1;
+  const orbOk = () => !!(place && place.k !== 'in' && !ui.modal && !FL && !ui.lifting && !fadeTo && cur && /^(city|dir|house)$/.test(cur.s));
+  function orbit(k) {
+    if (!place || place.k === 'in') return note('На этаже листы и так вокруг вас');
+    if (FL || ui.lifting || fadeTo) return;
+    if (ui.modal) back();
+    const v = CT.view, to = { tx: v.tx, ty: v.ty, tz: v.tz, pitch: v.pitch, dist: v.dist, yaw: v.yaw + k * Q4 };
+    P.orb += k * Q4; P.turn = 0; pillsOff(); ui.box.visible = false;
+    const what = place.k === 'city' ? 'Город' : place.k === 'dir' ? 'Квартал' : 'Здание', msg = `${what}: сторона ${sideN()} из 4`;
+    if (!C.fly || quick) { fade(() => { CT.fly(to, 1); settle(); arrive(); caption(msg, 2.5); }, 4); return; }
+    /* по дуге вокруг середины, как будто обходишь макет на столе; край поля зрения притушен, чтобы не укачивало */
+    CT.fly(to, Math.abs(k) > 1 ? 1900 : 1400); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
+  }
+  function orbsOn() {
+    ui.orbs = [[-1, '‹ Обойти'], [1, 'Обойти ›']].map(([k, t]) => {
+      const p = panel({ w: 290, pad: 8, order: 1008, b: [{ k: 'btns', s: 36, h: 84, l: [B(k < 0 ? 'orbL' : 'orbR', t, () => orbit(k), { rep: 1, tip: k < 0 ? 'Обойти город слева' : 'Обойти город справа' })] }] }, 0, 0, 2.2);
+      p.k0 = k; p.a = 0; p.me.material.opacity = 0; return p;
+    });
+  }
+  function orbsFrame(dt) {
+    if (!ui.orbs || !ui.menu) return; const m = ui.menu, ok = orbOk();
+    for (const p of ui.orbs) {
+      /* над краями меню, в одном ряду с кнопкой «Назад»: [‹ Обойти]  [‹ Назад]  [Обойти ›] */
+      const hs = m.hits || [], row = hs.filter(h => h.b.id !== 'back'), bk = hs.find(h => h.b.id === 'back');
+      const top = row.length ? Math.min(...row.map(h => h.y)) : 0, yc = bk ? m.h / 2 - (bk.y + bk.h / 2) * M_PX : m.h / 2 - top * M_PX + p.h / 2 + .02;
+      const c = tmpV.set(p.k0 * (m.w / 2 - p.w / 2), yc, .002).applyQuaternion(m.me.quaternion).add(m.me.position), d = c.length(), yw = Math.atan2(-c.x, -c.z), pt = Math.asin(c.y / d);
+      if (Math.abs(p.yaw - yw) > 1e-4 || Math.abs(p.pitch - pt) > 1e-4 || Math.abs(p.d - d) > 1e-4) { p.yaw = yw; p.pitch = pt; p.d = d; put(p); p.me.quaternion.copy(m.me.quaternion); p.ry = 1; }      /* стоят ровно, как само меню */
+      p.a += ((ok ? 1 : 0) - p.a) * Math.min(1, dt * 6); p.me.material.opacity = p.a; p.me.visible = p.a > .02;
+    }
   }
   /* досмотреть перелёт сайта сразу: для «без полёта» и для входа в очки */
   function settle() { for (let i = 0; i < 44 && (CT.flight || i < 6); i++) CT.step(.05); }
   function floorView(t, f) {
     const b = bldOf(t), g = new T.Vector3(b.bx, b.fy(f, 1) + b.fh / 2, b.bz); b.g.localToWorld(g);
-    return { tx: g.x, ty: g.y, tz: g.z, yaw: b.g.rotation.y + .42, pitch: 20 * D2R, dist: 66 };
+    return { tx: g.x, ty: g.y, tz: g.z, yaw: b.g.rotation.y + .42 + P.orb, pitch: 20 * D2R, dist: 66 };
   }
   function setPlace(pl, now) {
     if (samePlace(place, pl)) return; const was = place; place = pl; FL = null; pillsOff(); ui.box.visible = false;
@@ -1285,7 +1328,7 @@ var VR = (() => {
   }
   /* прилетели: подписи этажей у здания, номера листов, плашка с названием */
   function arrive() {
-    FL = null; pillsOn();
+    const was = FL; FL = null; pillsOn(); if (was && was.orbit) ui.mv = 0;
     /* плашка над галереей встаёт по высоте листов, когда галерея уже построена */
     if (ui.main && ui.main.low && place && place.k === 'in') { pose(); ui.main.bot = plaqueBot({ hall: 1 }); ui.main.pitch = Math.atan(Math.tan(ui.main.bot) + ui.main.h / 2 / ui.main.d); put(ui.main); }
     if (cur) sides();
@@ -1631,7 +1674,7 @@ var VR = (() => {
         { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' })] }, { k: 'btns', l: [B('day', CT.dark ? 'Сделать день' : 'Сделать вечер', () => setDay(CT.dark), { rep: 1, tip: 'Светлый или вечерний город, как кнопка на сайте' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
-    help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите здание, этаж или тему. Скажите «расскажи», и я расскажу.', s: 40, max: 2 }, { k: 'gap', h: 14 },
+    help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите здание, этаж или тему. Скажите «расскажи», и я расскажу. «Обойди город» — посмотреть с другой стороны.', s: 38, max: 3 }, { k: 'gap', h: 14 },
       { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('eyes', 'Глаза и свет', () => show({ s: 'eyes' }), { tip: 'Если двоится или мелко. Там же день и ночь' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit, { pri: 1, fr: 1.5 }), bk()] }] }),
     menu: () => ({ b: [{ k: 'title', t: 'Меню' }, ...[MENU.slice(0, 2), MENU.slice(2, 4)].map(r => ({ k: 'btns', l: r.map(([t, s]) => B('mm' + s, t, () => menuGo(s))) })), { k: 'btns', l: [B('mmeyes', 'Глаза и свет', () => show({ s: 'eyes' })), bk()] }], say: 'Меню' }),
     tour: s => {
@@ -1639,6 +1682,7 @@ var VR = (() => {
         ['Что это за город', 'Это законы Казахстана, как на сайте. Квартал — сфера, здание — ведомство, этаж — подсфера, лист — закон.', 'Так сразу видно, где законы устарели, повторяются или спорят друг с другом.'],
         ['Выбирайте взглядом', 'Наведите точку на квартал, здание, этаж или кнопку и подержите. Внизу заполнится кружок — и откроется.'],
         ['Что значат цвета', 'Красное окно — замечания или проверка. Оранжевое — смежные акты. Светлое — замечаний нет.', 'На этаже законы лежат листами с номерами: «открой лист 3».'],
+        ['Обойти город', 'Город можно смотреть с четырёх сторон. Опустите взгляд: слева и справа от меню кнопки «‹ Обойти» и «Обойти ›».', 'Или скажите «обойди город», «посмотри с другой стороны».'],
         ['Меню и голос', 'Опустите взгляд — там меню. Справа микрофон: ' + (v ? 'он включён, просто говорите.' : 'включите его и говорите.'), 'Например: «покажи Минздрав», «второй этаж», «лист 3», «назад», «расскажи». Если двоится: «Помощь», потом «Глаза и свет».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
       const end = () => { C.taught = C.taught2 = true; save(); home(); };
       return { b: [{ k: 'kick', t: `Шаг ${i + 1} из ${n}` }, { k: 'title', t: S[i][0] }, { k: 'line', t: S[i][1], s: 46, max: 4 }, S[i][2] ? { k: 'gap', h: 8 } : null, S[i][2] ? { k: 'line', t: S[i][2], s: 42, c: COL.sub, max: 3 } : null, { k: 'gap', h: 24 },
@@ -1697,7 +1741,7 @@ var VR = (() => {
   function distTo(p) { return Math.hypot(p.x - P.x, p.y - P.y, p.z - P.z); }
   function hitUI(p) { if (!p || p.dead || ((FL || ui.lifting) && p !== ui.menu)) return null; const q = onPanel(p, H.yaw, H.pitch); if (!q) return null; const L = p.L || { W: p.c.width, H: p.c.height }; if (q.x < -30 || q.y < -30 || q.x > L.W + 30 || q.y > L.H + 30) return null; return { p, hit: p.hits.find(h => { const m = h.b.id === 'back' && p === ui.menu ? 24 : 6; return q.x > h.x - m && q.x < h.x + h.w + m && q.y > h.y - m && q.y < h.y + h.h + Math.min(m, 6); }) || null }; }
   function look() {
-    for (const p of [ui.main, ui.menu, ...ui.side, ...ui.pills]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep, f: r.hit.b.f, pill: p.pill } : { none: 1, d: p.d }; }
+    for (const p of [ui.main, ...ui.orbs.filter(o => o.a > .6), ui.menu, ...ui.side, ...ui.pills]) {      /* кнопки «Обойти» лежат в полосе меню — проверяем их раньше меню */ const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep, f: r.hit.b.f, pill: p.pill } : { none: 1, d: p.d }; }
     if (ui.modal || worldFade > .3 || FL || ui.lifting || !place) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
     aimSite(); const [x, y] = mid(), S = CT.S0;
     if (P.gal) {                                         /* галерея: лист под взглядом подаётся вперёд, как под мышью на сайте */
@@ -1801,11 +1845,16 @@ var VR = (() => {
 
   const ctxNow = () => ({ laws: LAW, list: /^(list|mins|search|ans|ideas)$/.test(cur.s), law: law != null, min: place && (place.k === 'house' || place.k === 'in') && cur.s !== 'city' ? place.t.mk : null, inside: !!(place && place.k === 'in'), subs: SUBS(), items: !!items(), q: V.q && V.q.act });
   /* название ведомства так, как оно написано на сайте («Промышленность и строительство») — сразу это здание */
+  /* «обойди город», «с другой стороны», «посмотри сзади», «обойди слева» */
+  const orbitOf = a => { const n = VRVoice.norm(a); if (!/обой|облет|облёт|сторон|сзади|разверн|с тыла/.test(n) || /^(найди|поиск|закон)/.test(n)) return null;
+    if (/(друг|обратн|противоположн)[а-я]* сторон|сзади|с тыла|разверн/.test(n)) return { act: 'orbit', k: 2 };
+    if (/обой|облет|облёт|(следующ|соседн)[а-я]* сторон/.test(n)) return { act: 'orbit', k: /лев|налев|влев|против/.test(n) ? -1 : 1 };
+    return null; };
   const exactMin = a => { const n = VRVoice.norm(a).replace(/^(покажи|открой|перейди|лети|полетели|давай)( (в|к|на))? /, ''); const t = TOWERS.find(x => VRVoice.norm(x.m.short) === n || VRVoice.norm(x.m.name) === n); return t ? { act: 'min', id: t.mk } : null; };
   /* телефон даёт несколько вариантов услышанного — берём тот, в котором больше смысла */
   function best(alts) {
     const ctx = ctxNow(); let top = null;
-    alts.forEach((a, k) => { const i = exactMin(a) || VRVoice.parse(a, ctx); let sc = i.act === 'none' ? (i.maybe && i.maybe.length ? .3 : 0) : i.act === 'find' ? (VRVoice.search(LAW, i.q).length ? 2 : .4) : i.near ? 1.6 : 3; sc -= k * .25; if (!top || sc > top.sc) top = { i, a, sc }; }); return top;
+    alts.forEach((a, k) => { const i = orbitOf(a) || exactMin(a) || VRVoice.parse(a, ctx); let sc = i.act === 'none' ? (i.maybe && i.maybe.length ? .3 : 0) : i.act === 'find' ? (VRVoice.search(LAW, i.q).length ? 2 : .4) : i.near ? 1.6 : 3; sc -= k * .25; if (!top || sc > top.sc) top = { i, a, sc }; }); return top;
   }
   function heard(alts, fin) {
     const now = performance.now(); alts = alts.filter(Boolean); if (!alts.length) return;
@@ -1882,6 +1931,7 @@ var VR = (() => {
     }
     if (a === 'more') return law != null ? (cur.s === 'more' ? press('pn') : show({ s: 'more', id: law, at: 'fix', fix: 1, p: 0 })) : note('Сначала откройте закон');
     if (a === 'read' || a === 'repeat' || a === 'tell') return V.tell ? null : tell();
+    if (a === 'orbit') return orbit(i.k);
     if (a === 'theme') return setDay(i.v === 'flip' ? CT.dark : i.v === 'day');
     if (a === 'floors' || a === 'enter') { const t = i.m ? TMAP[i.m] : place.t || (G.now && G.now.t); if (!t) return note('Посмотрите на здание или назовите его'); return cur.s === 'house' && cur.t === t ? note('Этажи подписаны справа от здания') : openHouse(t); }
     if (a === 'lift') { const t = i.m ? TMAP[i.m] : place.t; if (!t) return note('Сначала подлетите к зданию'); const n = t.subs.length; if (i.top) { const g = i.top < 0 ? -i.top - 1 : n - i.top; return g >= 0 && g < n ? openFloor(t, g) : note(`Здесь этажей: ${n}`); } const f = i.n != null ? (i.n < 0 ? n - 1 : i.n - 1) : place.k === 'in' ? place.f + i.d : 0; if (f < 0) return note('Это первый этаж'); if (f >= n) return note(i.n != null ? `Здесь этажей: ${n}` : 'Это последний этаж'); return openFloor(t, f); }
@@ -1958,6 +2008,8 @@ var VR = (() => {
     else if (hit(id.t)) { if (canHear()) voiceWake(); } else if (hit(9)) { if (cur.s === 'menu') back(); else show({ s: 'menu' }); } else if (hit(8)) recenter();
     if (cur.s === 'in' && !ui.lifting && !fadeTo) { const u = hit(7) || hit(12) ? 1 : hit(6) || hit(13) ? -1 : 0; if (u) { J.used = 1; run({ act: 'lift', d: u }); } }   /* этаж выше и ниже: L2/R2 и стрелки */
     /* левый стик на себя — назад, пока открыт дом или карточка (в городе он просто везёт назад) */
+    /* левый стик вбок — обойти город слева или справа */
+    const sx = DZ(g.axes[0]); if (Math.abs(sx) > .7 && !J.orb) { J.orb = 1; J.used = 1; orbit(sx > 0 ? 1 : -1); } else if (Math.abs(sx) < .3) J.orb = 0;
     if (cur.s !== 'city' && DZ(g.axes[1]) > .6) { if ((J.bk = (J.bk || 0) + 1) === 14) { J.used = 1; back(); } } else J.bk = 0;
     J.b = g.buttons.map(b => b.pressed);
     J.mx = DZ(g.axes[0]); J.my = DZ(g.axes[1]); J.up = std ? (g.buttons[7] ? g.buttons[7].value : 0) - (g.buttons[6] ? g.buttons[6].value : 0) : 0;
@@ -1985,7 +2037,7 @@ var VR = (() => {
 
   /* ═══ кадр ═══ */
   function uiFrame(dt) {
-    flyFrame(dt);
+    flyFrame(dt); orbsFrame(dt);
     H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
     /* представиться или рассказать — когда уже прилетели */
     if (!FL && !ui.lifting && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
