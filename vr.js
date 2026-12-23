@@ -286,7 +286,8 @@ var VR = (() => {
      карточка шириной 52°, обычный текст — 2,2°, мельче 1,8° не бывает. */
   const PW = 1024, PAD = 46, M_PX = 2 * 2.2 * Math.tan(26 * D2R) / PW;
   const FF = '"Golos Text", system-ui, -apple-system, Roboto, sans-serif';
-  const COL = { bg: '#101a26', bd: '#33475c', tx: '#f1ede2', sub: '#bccad8', btn: '#213a54', btnT: '#f4f1e8', pri: '#2b608f', off: '#18242f',
+  /* палитра сайта: тёмная панель как шапка сайта, кнопки как его кнопки, синий — его акцент */
+  const COL = { bg: '#1e252e', bd: '#3a4552', tx: '#f1f3f5', sub: '#a9b3be', btn: '#29323d', btnB: '#3a4552', btnT: '#f1f3f5', pri: '#2f4a68', priB: '#4f6f95', on: '#8fb0d3', off: '#232a33', offT: '#6d7783', soft: '#252d37',
     r: ['#d4dee6', '#f4a95e', '#ff9187', '#ff9187'] };      /* цвета окон сайта: светлое, оранжевое, красное */
   const ui = { g: null, h: null, main: null, menu: null, menuYaw: 0, yaw: 0, texts: [], hov: null };
   const cap = { p: null, t: '', yaw: 0, left: 0 };
@@ -308,9 +309,9 @@ var VR = (() => {
     const btn = (b, x, yy, w, h, s) => {
       let size = s || 42; const fits = z => { meas.font = font(z, 600); return meas.measureText(b.t).width <= w - (s && s < 37 ? 14 : 24); }; if (!b.two) while (size > (s && s < 37 ? 32 : 35) && !fits(size)) size--; const ls = wrapT(b.t, size, 600, w - (s && s < 37 ? 14 : 24), b.two || !fits(size) ? 2 : 1), lh = size * 1.14;
       ops.push(g => {
-        rr(g, x, yy, w, h, 20); g.fillStyle = b.off ? COL.off : b.on || b.pri ? COL.pri : COL.btn; g.fill();
-        if (b.on) { g.lineWidth = 5; g.strokeStyle = '#d8e8f7'; g.stroke(); }
-        g.font = font(size, 600); g.textAlign = 'center'; g.fillStyle = b.off ? '#8796a5' : COL.btnT;
+        rr(g, x + 1.5, yy + 1.5, w - 3, h - 3, 10); g.fillStyle = b.off ? COL.off : b.on || b.pri ? COL.pri : COL.btn; g.fill();
+        if (!b.off) { g.lineWidth = b.on ? 4 : 2.5; g.strokeStyle = b.on ? COL.on : b.pri ? COL.priB : COL.btnB; g.stroke(); }
+        g.font = font(size, 600); g.textAlign = 'center'; g.fillStyle = b.off ? COL.offT : COL.btnT;
         ls.forEach((l, i) => g.fillText(l, x + w / 2, yy + h / 2 + (i - (ls.length - 1) / 2) * lh + size * .35));
       });
       texts.push(ls.join(' ')); if (!b.off) hits.push({ x, y: yy, w, h, b });
@@ -331,13 +332,13 @@ var VR = (() => {
       } else if (b.k === 'hint') { y += 4; ops.push((y0 => g => { g.fillStyle = COL.r[0]; g.beginPath(); g.arc(PAD + 8, y0 + 22, 7, 0, 6.2832); g.fill(); })(y)); para(b.t, 36, 400, COL.sub, 2, PAD + 28, iw - 28); }
       else if (b.k === 'prob') {
         const y1 = y, ls = wrapT(b.t, 44, 600, iw - 56, 2), l2 = b.s ? wrapT(b.s, 40, 400, iw - 56, b.max || 3) : [], hh = 26 + 46 + ls.length * 56 + l2.length * 50 + 20;
-        ops.push(g => { rr(g, PAD - 10, y1, iw + 20, hh, 18); g.fillStyle = '#1a2836'; g.fill(); g.fillStyle = b.c; g.fillRect(PAD - 10, y1 + 18, 9, hh - 36);
+        ops.push(g => { rr(g, PAD - 10, y1, iw + 20, hh, 10); g.fillStyle = COL.soft; g.fill(); g.fillStyle = b.c; g.fillRect(PAD - 10, y1 + 18, 9, hh - 36);
           let yy = y1 + 26 + 32; g.textAlign = 'left'; g.font = font(38, 600); g.fillStyle = b.c; g.fillText(b.h, PAD + 24, yy); yy += 54;
           g.font = font(44, 600); g.fillStyle = COL.tx; ls.forEach(l => { g.fillText(l, PAD + 24, yy); yy += 56; }); g.font = font(40, 400); g.fillStyle = '#dfe4ea'; l2.forEach(l => { g.fillText(l, PAD + 24, yy - 4); yy += 50; }); });
         texts.push(b.h, ls.join(' '), l2.join(' ')); y += hh;
       } else if (b.k === 'row') {
         const two = !b.one, rw = iw - (b.r == null ? 30 : 78); let fs = 42; if (!two) for (meas.font = font(fs, 600); fs > 35 && meas.measureText(b.t).width > rw;) meas.font = font(--fs, 600); const ls = wrapT(b.t, fs, 600, rw, two ? 2 : 1), h = two ? 122 : 92, y1 = y, rk = b.r;
-        ops.push(g => { rr(g, PAD - 10, y1, iw + 20, h, 18); g.fillStyle = COL.btn; g.fill();
+        ops.push(g => { rr(g, PAD - 8.5, y1 + 1.5, iw + 17, h - 3, 10); g.fillStyle = COL.btn; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.btnB; g.stroke();
           const tx0 = rk == null ? PAD + 18 : PAD + 62; if (rk != null) { const cx = PAD + 24, cy = y1 + h / 2; g.beginPath(); g.arc(cx, cy, rk >= 2 ? 20 : 11, 0, 6.2832); g.fillStyle = COL.r[rk]; g.fill(); if (rk >= 2) { g.fillStyle = COL.bg; g.font = font(32, 700); g.textAlign = 'center'; g.fillText('!', cx, cy + 11); } }
           g.font = font(fs, 600); g.fillStyle = COL.btnT; g.textAlign = 'left'; ls.forEach((l, i) => g.fillText(l, tx0, y1 + h / 2 + (i - (ls.length - 1) / 2) * 50 + 15)); });
         texts.push(ls.join(' ')); hits.push({ x: PAD - 10, y: y1, w: iw + 20, h, b }); y += h + 12;
@@ -346,7 +347,7 @@ var VR = (() => {
         b.l.forEach((q, i) => { const w = sm ? wt[i] + (av - tot) / n : av * wt[i] / tot;   /* в узкой панели место делим по длине слов */ btn(q, x, y, w, h, b.s); x += w + gp; }); y += h + 14;
       } else if (b.k === 'chips') {                       /* статус и состояние — как цветные метки на карточке сайта */
         const y1 = y, hh = 60; let x = PAD; meas.font = font(34, 600); const its = b.l.map(c => { const w = meas.measureText(c.t).width + (c.dot ? 74 : 44), o = { ...c, x, w }; x += w + 14; return o; });
-        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, 14); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
+        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, 6); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
         its.forEach(c => texts.push(c.t)); y += hh + 10;
       } else if (b.k === 'set') {
         const h = 92, y1 = y, sq = 104;
@@ -360,7 +361,7 @@ var VR = (() => {
   function panel(sp, yaw, pitch, dist) {
     const L = layout(sp), c = document.createElement('canvas'); c.width = L.W; c.height = L.H;
     const g = c.getContext('2d'); g.textBaseline = 'alphabetic';
-    if (!sp.clear) { rr(g, 2, 2, L.W - 4, L.H - 4, 34); g.fillStyle = sp.bg || COL.bg; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); }
+    if (!sp.clear) { rr(g, 2, 2, L.W - 4, L.H - 4, 14); g.fillStyle = sp.bg || COL.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = sp.bd || COL.bd; g.stroke(); }
     L.ops.forEach(f => f(g));
     const tx = new T.CanvasTexture(c); tx.anisotropy = Math.min(8, R3.capabilities.getMaxAnisotropy()); tx.colorSpace = T.SRGBColorSpace;
     const w = L.W * M_PX, h = L.H * M_PX, me = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
@@ -398,12 +399,14 @@ var VR = (() => {
     const W = 1080, cw = 210, gp = 14, mw = 126, x0 = (W - cw * 4 - gp * 3 - 30 - mw) / 2, ops = [], hits = [], texts = [], mic = micState(), to = backTo();
     /* «Назад» — всегда на одном месте и говорит, куда вернёт */
     if (to) { meas.font = font(44, 600); const t = '‹ Назад: ' + to, w = Math.min(W - 20, Math.max(560, meas.measureText(t).width + 110)), x = (W - w) / 2; hits.push({ x, y: 2, w, h: 80, b: { id: 'back', t: 'Назад', go: back } }); texts.push(t);
-      ops.push(g => { rr(g, x, 2, w, 80, 40); g.fillStyle = COL.pri; g.fill(); g.font = font(44, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, W / 2, 57); }); }
+      ops.push(g => { rr(g, x + 1.5, 3.5, w - 3, 77, 10); g.fillStyle = COL.pri; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.priB; g.stroke(); g.font = font(44, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, W / 2, 57); }); }
+    /* меню — одна тёмная полоса, как шапка сайта; кнопки в ней как кнопки сайта */
+    ops.push(g => { rr(g, x0 - 12, 88, cw * 4 + gp * 3 + 30 + mw + 24, 136, 14); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.bd; g.stroke(); });
     MENU.forEach(([t, s], i) => { const x = x0 + i * (cw + gp); hits.push({ x, y: 96, w: cw, h: 126, b: { id: 'm:' + s, t, tip: MTIP[s], go: () => menuGo(s) } }); texts.push(t);
-      ops.push(g => { rr(g, x, 96, cw, 126, 22); g.fillStyle = COL.btn; g.fill(); g.save(); g.translate(x + cw / 2, 135); g.scale(.92, .92); g.strokeStyle = g.fillStyle = COL.btnT; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round'; ICON[t](g); g.restore(); g.font = font(40, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, x + cw / 2, 207); }); });
+      ops.push(g => { rr(g, x + 1.5, 97.5, cw - 3, 123, 10); g.fillStyle = COL.btn; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.btnB; g.stroke(); g.save(); g.translate(x + cw / 2, 135); g.scale(.92, .92); g.strokeStyle = g.fillStyle = COL.btnT; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round'; ICON[t](g); g.restore(); g.font = font(40, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, x + cw / 2, 207); }); });
     /* микрофон справа: горит — город слушает и отвечает, перечёркнут — молчит и не слушает */
     const mx = x0 + cw * 4 + gp * 3 + 30; hits.push({ x: mx, y: 96, w: mw, h: 126, b: { id: 'voice', t: 'Микрофон', go: voiceToggle, get tip() { return V.tell ? 'Замолчать' : { on: 'Выключить голос', off: 'Включить голос', nap: 'Разбудить микрофон', no: 'Разрешите микрофон в телефоне' }[micState()]; } } });
-    ops.push(g => { const on1 = mic === 'on', c = on1 ? '#ffffff' : '#8796a5'; g.beginPath(); g.arc(mx + mw / 2, 159, 60, 0, 6.2832); g.fillStyle = on1 ? COL.pri : COL.btn; g.fill(); g.lineWidth = 4; g.strokeStyle = on1 ? '#8fc4f2' : COL.bd; g.stroke();
+    ops.push(g => { const on1 = mic === 'on', c = on1 ? '#ffffff' : COL.offT; rr(g, mx + 1.5, 97.5, mw - 3, 123, 10); g.fillStyle = on1 ? COL.pri : COL.btn; g.fill(); g.lineWidth = on1 ? 3 : 2.5; g.strokeStyle = on1 ? COL.on : COL.btnB; g.stroke();
       g.save(); g.translate(mx + mw / 2, 157); g.strokeStyle = g.fillStyle = c; g.lineWidth = 6; g.lineCap = 'round'; rr(g, -12, -38, 24, 46, 12); g.fill(); g.beginPath(); g.arc(0, -6, 23, .12, Math.PI - .12); g.stroke(); g.beginPath(); g.moveTo(0, 18); g.lineTo(0, 33); g.moveTo(-14, 35); g.lineTo(14, 35); g.stroke();
       if (mic === 'off' || mic === 'no') { g.strokeStyle = COL.btn; g.lineWidth = 15; g.beginPath(); g.moveTo(-32, -34); g.lineTo(32, 36); g.stroke(); g.strokeStyle = COL.r[3]; g.lineWidth = 7; g.beginPath(); g.moveTo(-32, -34); g.lineTo(32, 36); g.stroke(); } g.restore(); });
     return { W, H: 226, ops, hits, texts };
@@ -429,7 +432,7 @@ var VR = (() => {
   function caption(t, sec, dim) {
     if (cap.p) { cap.p.dead = true; ui.dying.push(cap.p); cap.p = null; } cap.t = t || ''; if (!t) return;
     meas.font = font(40, 600); const w = Math.min(PW, Math.max(420, meas.measureText(t).width + 100));
-    cap.p = panel({ w, pad: 20, order: 1012, bg: dim ? '#18222d' : '#1b3247', b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -21.5 * D2R, 2.15); cap.left = sec || 3.5;
+    cap.p = panel({ w, pad: 20, order: 1012, bg: dim ? COL.bg : COL.pri, bd: dim ? COL.bd : COL.priB, b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -21.5 * D2R, 2.15); cap.left = sec || 3.5;
     /* без карточки подпись висит над городом, где пусто, а не поверх зданий */
     if (!ui.main || ui.main.low) { const p = cap.p, top = ui.main ? Math.atan(Math.tan(ui.main.pitch) + ui.main.h / 2 / ui.main.d) : 7 * D2R; p.pitch = Math.atan(Math.tan(top + 2 * D2R) + p.h / 2 / p.d); put(p); }
   }
@@ -445,7 +448,7 @@ var VR = (() => {
     QX = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2); ZA = new T.Vector3(0, 0, 1); YA = new T.Vector3(0, 1, 0); tmpV = new T.Vector3(); tmpQ = new T.Quaternion();
     H.q = null; H.raw = null; H.my = H.mp = 0; H.yaw0 = null; H.flat = true; H.side = false; H.ang = 0; cssTurn = turnWant = 0;
     OV = new T.Scene();
-    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.pills = []; ui.orbs = []; P.orb = 0; ui.lifting = 0; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; ui.menuP = -40 * D2R; cap.p = null;
+    ui.g = new T.Group(); ui.h = new T.Group(); ui.dying = []; ui.side = []; ui.pills = []; P.orb = 0; ui.lifting = 0; FL = null; H.body = 0; ui.main = null; ui.menu = null; ui.menuYaw = 0; ui.menuP = -40 * D2R; cap.p = null;
     OV.add(ui.g); OV.add(ui.h);
     /* затемнение города под карточкой и при переходах */
     ui.dim = new T.Mesh(new T.PlaneGeometry(8, 8), flatMat({ color: 0x05090e, opacity: 1 })); ui.dim.position.z = -1; ui.dim.renderOrder = 1000; ui.dim.frustumCulled = false; ui.h.add(ui.dim);
@@ -454,11 +457,11 @@ var VR = (() => {
     ui.hov = new T.Mesh(new T.PlaneGeometry(1, 1), flatMat({ color: 0xffffff, opacity: .14 })); ui.hov.renderOrder = 1011; ui.hov.visible = false; ui.hov.frustumCulled = false; ui.g.add(ui.hov);
     /* точка взгляда и кружок внизу */
     const c = ui.ret = new T.Group(); ui.h.add(c); const u = D2R;
-    const back = new T.Mesh(new T.CircleGeometry(.55 * u, 24), flatMat({ color: 0x0a0f15, opacity: .75 })), dot = new T.Mesh(new T.CircleGeometry(.32 * u, 24), flatMat({ color: 0xf4efe2 }));
+    const back = new T.Mesh(new T.CircleGeometry(.55 * u, 24), flatMat({ color: 0x1e252e, opacity: .8 })), dot = new T.Mesh(new T.CircleGeometry(.32 * u, 24), flatMat({ color: 0xf1f3f5 }));
     back.renderOrder = 1020; dot.renderOrder = 1021; c.add(back, dot);
-    ui.r0 = ring(.95 * u, 1.5 * u, 0x0a0f15, .7); ui.r0.renderOrder = 1020; ui.r1 = ring(1.05 * u, 1.4 * u, 0xf4efe2, 1); ui.r1.renderOrder = 1021; c.add(ui.r0, ui.r1);
+    ui.r0 = ring(.95 * u, 1.5 * u, 0x1e252e, .75); ui.r0.renderOrder = 1020; ui.r1 = ring(1.05 * u, 1.4 * u, 0x8fb0d3, 1); ui.r1.renderOrder = 1021; c.add(ui.r0, ui.r1);
     ui.low = new T.Group(); ui.low.position.y = -Math.tan(14 * u); c.add(ui.low);
-    const lb = new T.Mesh(new T.CircleGeometry(2.25 * u, 48), flatMat({ color: 0x0a0f15, opacity: .85 })), lt = ring(1.45 * u, 1.95 * u, 0x5d7186, 1); ui.r2 = ring(1.45 * u, 1.95 * u, 0xffd98a, 1);
+    const lb = new T.Mesh(new T.CircleGeometry(2.25 * u, 48), flatMat({ color: 0x1e252e, opacity: .9 })), lt = ring(1.45 * u, 1.95 * u, 0x3a4552, 1); ui.r2 = ring(1.45 * u, 1.95 * u, 0x8fb0d3, 1);
     lb.renderOrder = 1022; lt.renderOrder = 1023; ui.r2.renderOrder = 1024; ui.low.add(lb, lt, ui.r2);
     const lc = document.createElement('canvas'); lc.width = 880; lc.height = 186; ui.lc = lc; const lx = new T.CanvasTexture(lc); lx.colorSpace = T.SRGBColorSpace;
     ui.lab = new T.Mesh(new T.PlaneGeometry(880 / 22 * u, 186 / 22 * u), flatMat({ map: lx })); ui.lab.position.y = -6.7 * u; ui.lab.renderOrder = 1023; ui.low.add(ui.lab);
@@ -466,12 +469,12 @@ var VR = (() => {
     /* рамка вокруг этажа, на который смотрят (здание подсвечивает сам сайт — кольцом на земле) */
     ui.w = new T.Group(); CT.scene.add(ui.w);
     ui.box = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1, 1, 1)), new T.LineBasicMaterial({ color: 0x2f4a68, transparent: true, opacity: .95, fog: false, depthTest: false })); ui.box.renderOrder = 990; ui.box.visible = false; ui.w.add(ui.box);
-    drawMenu(); orbsOn();
+    drawMenu(); padsOn();
   }
   function dropUI() {
     pillsOff();
     [ui.g, ui.h, ui.w].forEach(g => { if (!g) return; if (g.parent) g.parent.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) { if (m.map) m.map.dispose(); m.dispose(); } }); });
-    ui.g = ui.h = ui.w = ui.main = ui.menu = null; cap.p = null; ui.dying = []; ui.side = []; OV = null;
+    ui.g = ui.h = ui.w = ui.main = ui.menu = null; cap.p = null; ui.dying = []; ui.side = []; OV = null; PADS = [];
     numbersOff();
     E.rt.forEach((r, i) => { if (r) r.dispose(); E.rt[i] = null; E.mesh[i] && (E.mesh[i].geometry.dispose(), E.mesh[i].material.dispose()); E.mesh[i] = null; }); E.scene = null;
   }
@@ -528,23 +531,61 @@ var VR = (() => {
     /* по дуге вокруг середины, как будто обходишь макет на столе; край поля зрения притушен, чтобы не укачивало */
     CT.fly(to, Math.abs(k) > 1 ? 1900 : 1400); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
   }
-  function orbsOn() {
-    ui.orbs = [[-1, '‹ Обойти'], [1, 'Обойти ›']].map(([k, t]) => {
-      const p = panel({ w: 290, pad: 8, order: 1008, b: [{ k: 'btns', s: 36, h: 84, l: [B(k < 0 ? 'orbL' : 'orbR', t, () => orbit(k), { rep: 1, tip: k < 0 ? 'Обойти город слева' : 'Обойти город справа' })] }] }, 0, 0, 2.2);
-      p.k0 = k; p.a = 0; p.me.material.opacity = 0; return p;
+  /* ——— метки на земле вокруг города, квартала и здания: посмотрели на метку — перешли на ту сторону, как в игре ———
+     Метка стоит там, куда вы попадёте: справа, слева и на дальней стороне. Видна сквозь здания, не мигает. */
+  let PADS = [];
+  function padTex(k) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 300; const g = c.getContext('2d');
+    rr(g, 18, 8, 220, 196, 16); g.fillStyle = '#1e252e'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#8fb0d3'; g.stroke();
+    /* стрелка: влево, вправо или разворот */
+    g.save(); g.translate(128, 84); g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 14; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (k === 2) { g.beginPath(); g.arc(0, 4, 34, Math.PI * .95, Math.PI * 2.25, false); g.stroke(); g.beginPath(); g.moveTo(-50, -2); g.lineTo(-34, 26); g.lineTo(-12, 2); g.closePath(); g.fill(); }
+    else { const s = k; g.beginPath(); g.moveTo(-40 * s, 0); g.lineTo(40 * s, 0); g.stroke(); g.beginPath(); g.moveTo(52 * s, 0); g.lineTo(18 * s, -30); g.lineTo(18 * s, 30); g.closePath(); g.fill(); }
+    g.restore(); g.font = font(44, 700); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.fillText('Сюда', 128, 176);
+    /* ножка к земле */
+    g.beginPath(); g.moveTo(108, 204); g.lineTo(128, 236); g.lineTo(148, 204); g.closePath(); g.fillStyle = '#8fb0d3'; g.fill();
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+  }
+  function padsOn() {
+    PADS = [-1, 1, 2].map(k => {
+      const g = new T.Group(), m = o => new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, ...o });
+      const disc = new T.Mesh(new T.CircleGeometry(1, 48), m({ color: 0x2f4a68, opacity: .85 })), rim = new T.Mesh(new T.RingGeometry(1, 1.2, 48), m({ color: 0x8fb0d3, opacity: .95 }));
+      disc.rotation.x = rim.rotation.x = -Math.PI / 2; rim.position.y = .02; disc.renderOrder = rim.renderOrder = 994;
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: padTex(k), depthTest: false, depthWrite: false, fog: false, toneMapped: false, transparent: true })); sp.center.set(.5, .2); sp.renderOrder = 996; sp.scale.set(2.6, 3.05, 1); sp.position.y = .4;
+      g.add(disc, rim, sp); g.k = k; g.sp = sp; g.disc = disc; g.a = 0; g.visible = false; ui.w.add(g); return g;
     });
   }
-  function orbsFrame(dt) {
-    if (!ui.orbs || !ui.menu) return; const m = ui.menu, ok = orbOk();
-    for (const p of ui.orbs) {
-      /* над краями меню, в одном ряду с кнопкой «Назад»: [‹ Обойти]  [‹ Назад]  [Обойти ›] */
-      const hs = m.hits || [], row = hs.filter(h => h.b.id !== 'back'), bk = hs.find(h => h.b.id === 'back');
-      const top = row.length ? Math.min(...row.map(h => h.y)) : 0, yc = bk ? m.h / 2 - (bk.y + bk.h / 2) * M_PX : m.h / 2 - top * M_PX + p.h / 2 + .02;
-      const c = tmpV.set(p.k0 * (m.w / 2 - p.w / 2), yc, .002).applyQuaternion(m.me.quaternion).add(m.me.position), d = c.length(), yw = Math.atan2(-c.x, -c.z), pt = Math.asin(c.y / d);
-      if (Math.abs(p.yaw - yw) > 1e-4 || Math.abs(p.pitch - pt) > 1e-4 || Math.abs(p.d - d) > 1e-4) { p.yaw = yw; p.pitch = pt; p.d = d; put(p); p.me.quaternion.copy(m.me.quaternion); p.ry = 1; }      /* стоят ровно, как само меню */
-      p.a += ((ok ? 1 : 0) - p.a) * Math.min(1, dt * 6); p.me.material.opacity = p.a; p.me.visible = p.a > .02;
+  /* насколько далеко от середины ставить метки */
+  function padR() {
+    if (!place) return 0; const v = CT.view;
+    if (place.k === 'city') { let r = 0; for (const p of CT.LAYOUT.board) r = Math.max(r, Math.abs(p[0] - v.tx), Math.abs(p[1] - v.tz)); return r * .86; }
+    if (place.k === 'dir') { let r = 0; for (const t of place.d.towers) { const b = bldOf(t); r = Math.max(r, Math.hypot(b.g.position.x - v.tx, b.g.position.z - v.tz) + Math.max(b.w, b.d) / 2); } return r + 6; }
+    const b = bldOf(place.t); return Math.max(b.w, b.d) * .62 + 7;
+  }
+  function padsFrame(dt) {
+    if (!PADS.length) return; const ok = orbOk(), v = CT.view, R = ok ? padR() : 0, dh = (P.d || 100) * Math.cos(P.el || .4);
+    for (const g of PADS) {
+      g.a += ((ok ? 1 : 0) - g.a) * Math.min(1, dt * 5); g.visible = g.a > .02; if (!g.visible) continue;
+      /* дальняя — за серединой; боковые — на земле слева и справа впереди, чуть повернуть голову */
+      if (g.k === 2) { const yw = v.yaw + Math.PI; g.position.set(v.tx + R * Math.sin(yw), .35, v.tz + R * Math.cos(yw)); }
+      else { const a = P.base - g.k * 37 * D2R, r = dh * (place.k === 'house' ? .62 : .78);      /* у здания — ближе, под подписями этажей */ g.position.set(P.x - Math.sin(a) * r, .35, P.z - Math.cos(a) * r); }
+      const s = Math.hypot(g.position.x - P.x, g.position.y - P.y, g.position.z - P.z) * Math.tan(3.2 * D2R), hot = G.now && G.now.pad === g.k, z = hot ? 1.18 : 1;
+      g.scale.setScalar(s); g.sp.scale.set(2.6 * z, 3.05 * z, 1);
+      g.disc.material.opacity = .78 * g.a; g.sp.material.opacity = g.a; g.children[1].material.opacity = .95 * g.a;
     }
   }
+  /* взгляд на метку: и на табличку, и на кружок на земле */
+  function padLook(gd) {
+    if (!orbOk()) return null; let best = null;
+    for (const g of PADS) {
+      if (g.a < .6) continue; const s = g.scale.x, top = tmpV.set(g.position.x, g.position.y + s * (.4 + 3.05 * .3), g.position.z);
+      for (const [pt, rad] of [[top, 1.9], [g.position, 1.5]]) { const d = pt.clone().sub(new T.Vector3(P.x, P.y, P.z)), dist = d.length(), a = d.normalize().angleTo(gd), lim = Math.atan(s * rad / dist);
+        if (a < lim && (!best || a < best.a)) best = { a, g, dist }; }
+    }
+    if (!best) return null; const k = best.g.k, what = place.k === 'city' ? 'город' : place.k === 'dir' ? 'квартал' : 'здание', n = ((sideN() - 1 + (k === 2 ? 2 : k)) % 4 + 4) % 4 + 1;
+    return { key: 'p:' + k, pad: k, rep: 1, label: k === 2 ? `Обойти на ту сторону` : k < 0 ? 'Обойти слева' : 'Обойти справа', sub: `Посмотреть на ${what} со стороны ${n} из 4`, subc: COL.sub, go: () => orbit(k), wd: best.dist };
+  }
+
   /* досмотреть перелёт сайта сразу: для «без полёта» и для входа в очки */
   function settle() { for (let i = 0; i < 44 && (CT.flight || i < 6); i++) CT.step(.05); }
   function floorView(t, f) {
@@ -921,7 +962,7 @@ var VR = (() => {
         ['Что это за город', 'Это законы Казахстана, как на сайте. Квартал — сфера, здание — ведомство, этаж — подсфера, лист — закон.', 'Так сразу видно, где законы устарели, повторяются или спорят друг с другом.'],
         ['Выбирайте взглядом', 'Наведите точку на квартал, здание, этаж или кнопку и подержите. Внизу заполнится кружок — и откроется.'],
         ['Что значат цвета', 'Красное окно — замечания или проверка. Оранжевое — смежные акты. Светлое — замечаний нет.', 'На этаже законы лежат листами с номерами: «открой лист 3».'],
-        ['Обойти город', 'Город можно смотреть с четырёх сторон. Опустите взгляд: слева и справа от меню кнопки «‹ Обойти» и «Обойти ›».', 'Или скажите «обойди город», «посмотри с другой стороны».'],
+        ['Обойти город', 'Город можно смотреть с четырёх сторон. Вокруг него на земле синие метки «Сюда». Посмотрите на метку — и окажетесь на той стороне.', 'Или скажите «обойди город», «посмотри с другой стороны».'],
         ['Меню и голос', 'Опустите взгляд — там меню. Справа микрофон: ' + (v ? 'он включён, просто говорите.' : 'включите его и говорите.'), 'Например: «покажи Минздрав», «второй этаж», «лист 3», «назад», «расскажи». Если двоится: «Помощь», потом «Глаза и свет».']], n = S.length, i = clamp(s.i, 0, n - 1), last = i === n - 1;
       const end = () => { C.taught = C.taught2 = true; save(); home(); };
       return { b: [{ k: 'kick', t: `Шаг ${i + 1} из ${n}` }, { k: 'title', t: S[i][0] }, { k: 'line', t: S[i][1], s: 46, max: 4 }, S[i][2] ? { k: 'gap', h: 8 } : null, S[i][2] ? { k: 'line', t: S[i][2], s: 42, c: COL.sub, max: 3 } : null, { k: 'gap', h: 24 },
@@ -980,9 +1021,10 @@ var VR = (() => {
   function distTo(p) { return Math.hypot(p.x - P.x, p.y - P.y, p.z - P.z); }
   function hitUI(p) { if (!p || p.dead || ((FL || ui.lifting) && p !== ui.menu)) return null; const q = onPanel(p, H.yaw, H.pitch); if (!q) return null; const L = p.L || { W: p.c.width, H: p.c.height }; if (q.x < -30 || q.y < -30 || q.x > L.W + 30 || q.y > L.H + 30) return null; return { p, hit: p.hits.find(h => { const m = h.b.id === 'back' && p === ui.menu ? 24 : 6; return q.x > h.x - m && q.x < h.x + h.w + m && q.y > h.y - m && q.y < h.y + h.h + Math.min(m, 6); }) || null }; }
   function look() {
-    for (const p of [ui.main, ...ui.orbs.filter(o => o.a > .6), ui.menu, ...ui.side, ...ui.pills]) {      /* кнопки «Обойти» лежат в полосе меню — проверяем их раньше меню */ const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep, f: r.hit.b.f, pill: p.pill } : { none: 1, d: p.d }; }
+    for (const p of [ui.main, ui.menu, ...ui.side, ...ui.pills]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep, f: r.hit.b.f, pill: p.pill } : { none: 1, d: p.d }; }
     if (ui.modal || worldFade > .3 || FL || ui.lifting || !place) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
     aimSite(); const [x, y] = mid(), S = CT.S0;
+    { const pd = padLook(tmpV.set(0, 0, -1).applyQuaternion(CT.cam.quaternion).clone()); if (pd) return pd; }      /* метки на земле — раньше зданий: они видны сквозь них */
     if (P.gal) {                                         /* галерея: лист под взглядом подаётся вперёд, как под мышью на сайте */
       const s = CT.pickSheet(x, y); if (!s) return { none: 1, wd: (CT.G.R || 6) * .9 };
       const id = s.law.id, l = LAW[id], L = items(), k = L ? L.ids.indexOf(id) : -1;
@@ -1034,7 +1076,7 @@ var VR = (() => {
   function label(t, sub, subc) {
     const g = ui.lc.getContext('2d'), W = 880; g.clearRect(0, 0, W, 186); ui.lab.visible = !!t; if (!t) return;
     const ls = wrapT(t, 40, 600, W - 70, 2); g.font = font(40, 600); let w = Math.max(...ls.map(l => g.measureText(l).width)); if (sub) { g.font = font(36, 600); w = Math.min(W - 6, Math.max(w, g.measureText(sub).width)); } w += 56; w = Math.min(w, W - 4); const h = ls.length * 50 + 24 + (sub ? 46 : 0);
-    rr(g, (W - w) / 2, 2, w, h, 24); g.fillStyle = '#0a0f15'; g.fill(); g.lineWidth = 3; g.strokeStyle = COL.bd; g.stroke(); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
+    rr(g, (W - w) / 2, 2, w, h, 12); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.bd; g.stroke(); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
   }
   function tapNow() { if (FL) return skipFlight(); if (ui.lifting) return; const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
   /* ═══ голос ═══
@@ -1276,7 +1318,7 @@ var VR = (() => {
 
   /* ═══ кадр ═══ */
   function uiFrame(dt) {
-    flyFrame(dt); orbsFrame(dt);
+    flyFrame(dt);
     H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
     /* представиться или рассказать — когда уже прилетели */
     if (!FL && !ui.lifting && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
@@ -1299,6 +1341,7 @@ var VR = (() => {
   /* сайт живёт как обычно (люди, машины, раскрытие этажей), только смотрим мы его глазами */
   function world(dt) {
     CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
+    pose(); padsFrame(dt);
     const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; for (const s of G2.sheets) if (s.glow) s.glow.material.opacity = .72; }   /* без мигания подсветки */
     pose(); ui.h.quaternion.copy(H.q);
   }
