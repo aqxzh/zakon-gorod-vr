@@ -780,7 +780,7 @@ var VR = (() => {
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
   if (!C.v7) { C.v7 = 1; C.dwell = 3; C.voice = C.sound = true; C.quiet = false; }      /* взгляд 3 секунды, микрофон включён */
   if (!C.v11) { C.v11 = 1; C.taught2 = false; }
-  if (!C.v18) { C.v18 = 1; C.fly = false; }      /* переходы — мягкой шторкой, без полётов: полёты в очках неприятны */                                          /* новый сайт — обучение один раз заново */
+  if (!C.v19) { C.v19 = 1; C.v18 = 1; C.fly = true; }      /* перелёты вернулись — короче и мягче */                                          /* новый сайт — обучение один раз заново */
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
   const DEPTH = [0, .5, 1], DEPTHN = ['нет', 'слабый', 'средний'], NEARD = [2.8, 2.2, 1.75], NEARN = ['дальше', 'обычно', 'ближе'], DWELLS = [2, 2.5, 3, 3.5];
 
@@ -1011,7 +1011,7 @@ var VR = (() => {
     P.gal = false; const v = CT.view;
     /* приподнятый вид сайта становится пологим: центр того, что видно, — чуть ниже линии взгляда */
     /* над городом стоим ближе (город крупнее), у здания — как раньше */
-    const ec = clamp((v.dist - 300) / 259, 0, 1), el = clamp(v.pitch * P.ke, 9 * D2R, (P.elm + (P.elc - P.elm) * ec * ec * (3 - 2 * ec)) * D2R), d = v.dist * kdOf(v.dist) * P.zoom, cp = Math.cos(el);
+    const ec = clamp((v.dist - 300) / 259, 0, 1), el = clamp(v.pitch * P.ke, 9 * D2R, (P.elm + (P.elc - P.elm) * ec * ec * (3 - 2 * ec)) * D2R), d = v.dist * kdOf(v.dist) * P.zoom + (P.corr || 0), cp = Math.cos(el);
     P.x = v.tx + d * Math.sin(v.yaw) * cp; P.y = v.ty + d * Math.sin(el); P.z = v.tz + d * Math.cos(v.yaw) * cp;
     P.base = v.yaw + P.turn; P.d = d; P.el = el;
     P.sep = clamp(d * .008, .1, 4);                       /* объём: с высоты глаза «шире», иначе город плоский */
@@ -1293,6 +1293,22 @@ var VR = (() => {
     else if (pl.k === 'house') { CT.goBuilding(pl.t.mk); CT.hideLabels(); }
     else if (pl.k === 'in') { CT.goFloor(pl.t.mk, pl.f); CT.G.goalYaw = CT.G.yaw = 0; numbers(); galBg(); }
     CT.setHover(null); CT.setHi(null); orbFix();
+    if (CT.flight && CT.flight.d > .05) CT.flight.d = Math.min(CT.flight.d, FLY_S);      /* перелёт короче, чем на сайте */
+  }
+  const FLY_S = 1.15;
+  /* город не квадратный: сбоку он длиннее. Чтобы с любой стороны он выглядел как при входе,
+     отходим настолько, насколько ближний край стал ближе */
+  function extPts() {
+    if (!place) return null;
+    if (place.k === 'city') return CT.LAYOUT.board;
+    if (place.k === 'dir') return place.d.towers.flatMap(t => { const b = bldOf(t), p = b.g.position, r = Math.max(b.w, b.d) / 2; return [[p.x - r, p.z - r], [p.x + r, p.z - r], [p.x - r, p.z + r], [p.x + r, p.z + r]]; });
+    if (place.k === 'house' && !place.plain) { const b = bldOf(place.t), p = b.g.position, r = Math.max(b.w, b.d) / 2; return [[p.x - r, p.z - r], [p.x + r, p.z - r], [p.x - r, p.z + r], [p.x + r, p.z + r]]; }
+    return null;
+  }
+  function corrFrame(dt) {
+    let want = 0; const pts = P.orb && !P.gal ? extPts() : null;
+    if (pts) { const v = CT.view, ext = y => { const sx = Math.sin(y), sz = Math.cos(y); let m = -1e9; for (const q of pts) m = Math.max(m, (q[0] - v.tx) * sx + (q[1] - v.tz) * sz); return m; }; want = Math.max(0, ext(v.yaw) - ext(v.yaw - P.orb)) * 1.25; }
+    P.corr = (P.corr || 0) + (want - (P.corr || 0)) * Math.min(1, dt * 3);
   }
   /* ═══ обойти город: смотреть с четырёх сторон ═══
      Сторона запоминается: если смотрели на город сзади, то и в квартал, и к зданию прилетим с той же стороны. */
@@ -1309,7 +1325,7 @@ var VR = (() => {
     const what = place.k === 'city' ? 'Город' : place.k === 'dir' ? 'Квартал' : 'Здание', msg = `${what}: сторона ${sideN()} из 4`;
     if (!C.fly || quick) { fade(() => { CT.fly(to, 1); settle(); arrive(); caption(msg, 2.5); }, 2.4); return; }
     /* по дуге вокруг середины, как будто обходишь макет на столе; край поля зрения притушен, чтобы не укачивало */
-    CT.fly(to, Math.abs(k) > 1 ? 1900 : 1400); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
+    CT.fly(to, Math.abs(k) > 1 ? 1500 : 1150); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
   }
   /* ——— метки на земле вокруг города, квартала и здания: посмотрели на метку — перешли на ту сторону, как в игре ———
      Метка стоит там, куда вы попадёте: справа, слева и на дальней стороне. Видна сквозь здания, не мигает. */
@@ -1383,7 +1399,7 @@ var VR = (() => {
     if (pl.k === 'in') {
       if (was && was.k === 'in' && was.t === pl.t) return fade(go, 2.4);                 /* соседний этаж того же здания */
       /* в этаж — подлетаем к нему так же, как потом улетим обратно, и шторка открывает галерею */
-      if (!q && !CT.G.on && CT.S0.level === 'building' && CT.S0.b && CT.S0.b.min.id === pl.t.mk) { P.turn = 0; P.zoom = 1; CT.fly(floorView(pl.t, pl.f), 1500); FL = { pl, t: 0, then: () => fade(go, 4) }; return; }
+      if (!q && !CT.G.on && CT.S0.level === 'building' && CT.S0.b && CT.S0.b.min.id === pl.t.mk) { P.turn = 0; P.zoom = 1; CT.fly(floorView(pl.t, pl.f), FLY_S * 1000); FL = { pl, t: 0, then: () => fade(go, 4) }; return; }
       return fade(go, 2.4);
     }
     if (CT.G.on || q) return fade(() => { P.turn = 0; P.zoom = 1; nav(pl); if (q) { settle(); arrive(); } else FL = { pl, t: 0 }; }, 2.4);
@@ -2086,7 +2102,7 @@ var VR = (() => {
     const r = DZ(g.axes[2]); if (Math.abs(r) > .6 && !J.turn && !fadeTo && !FL) { J.turn = 1; const s = -Math.sign(r) * 30 * D2R; fade(() => { P.turn += s; pillsOn(); }, 9); } else if (Math.abs(r) < .3) J.turn = 0;
   }
   function move(dt) {
-    const want = FL && !FL.wait ? .34 : 0; ui.vig.material.opacity += (want - ui.vig.material.opacity) * Math.min(1, dt * 4); ui.vig.visible = ui.vig.material.opacity > .02;
+    const want = FL && !FL.wait ? .5 : 0; ui.vig.material.opacity += (want - ui.vig.material.opacity) * Math.min(1, dt * 4); ui.vig.visible = ui.vig.material.opacity > .02;
   }
 
   /* ═══ касания, мышь, клавиши ═══ */
@@ -2112,7 +2128,9 @@ var VR = (() => {
     if (!FL && !ui.lifting && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
     /* переход: город мягко гаснет и загорается уже на новом месте; карточка при этом не дёргается */
     if (worldFade !== fadeTo) { worldFade = fadeTo ? Math.min(1, worldFade + dt * fadeV) : Math.max(0, worldFade - dt * fadeV * .75); if (worldFade >= 1 && fadeTo) { const cb = fadeCb; fadeCb = null; if (cb) cb(); fadeTo = 0; } }
-    const want = Math.max(ui.modal && !FL && !ui.lifting ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade * worldFade * (3 - 2 * worldFade), ui.dimA);      /* шторка с плавным началом и концом */ ui.dim.visible = ui.dim.material.opacity > .01;
+    /* в перелёте город на середине пути слегка притухает — так полёт легче для глаз */
+    const fp = FL && !FL.wait && CT.flight ? clamp(CT.flight.t, 0, 1) : -1, fd = fp < 0 ? 0 : .3 * Math.sin(Math.PI * fp);
+    const want = Math.max(ui.modal && !FL && !ui.lifting ? .62 : 0, worldFade, fd); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade * worldFade * (3 - 2 * worldFade), ui.dimA);      /* шторка с плавным началом и концом */ ui.dim.visible = ui.dim.material.opacity > .01;
     /* в полёте карточки нет; плашка бледнеет, пока смотрят на здание или лист, и не мешает подписи */
     const faint = G.now && !G.now.p && !G.now.mute && G.now.label && (G.pr || 0) > 0;
     for (const p of [ui.main, cap.p, ...ui.side, ...ui.pills]) if (p) { p.a = (FL || ui.lifting || (p.pill && worldFade > .3)) && p !== cap.p ? 0 : Math.min(1, p.a + dt * (p === cap.p ? 4 : 2.4)); p.k = (p.k == null ? 1 : p.k) + ((faint && (p.low || p.off) ? .1 : 1) - (p.k == null ? 1 : p.k)) * Math.min(1, dt * 9); p.me.material.opacity = p.a * p.k; }
@@ -2129,7 +2147,7 @@ var VR = (() => {
   /* сайт живёт как обычно (люди, машины, раскрытие этажей), только смотрим мы его глазами */
   function world(dt) {
     CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
-    pose(); padsFrame(dt);
+    corrFrame(dt); pose(); padsFrame(dt);
     const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; const vz = -(G2.R || 6) * (G2.sheets.some(s => s.y < 0) ? .12 : .3);
       for (const s of G2.sheets) { if (s.glow) s.glow.material.opacity = .72;      /* без мигания подсветки */
         /* лист под взглядом подаётся к вам и становится крупнее — так его можно прочитать */
