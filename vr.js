@@ -14,18 +14,64 @@ var VR = (() => {
   const zak = n => `${n} ${plural(n, 'закон', 'закона', 'законов')}`;
 
   /* ——— настройки: хранятся на телефоне ——— */
-  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 3, lens: true, voice: true, sound: true, quiet: false, seen: false, taught: false, taught2: false, fly: true };
+  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 3, lens: true, voice: true, sound: true, quiet: false, seen: false, taught: false, taught2: false, fly: true, sfx: true, fit: false };
   let C = { ...DEF };
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
   if (!C.v7) { C.v7 = 1; C.dwell = 3; C.voice = C.sound = true; C.quiet = false; }      /* взгляд 3 секунды, микрофон включён */
   if (!C.v11) { C.v11 = 1; C.taught2 = false; }
   if (!C.v19) { C.v19 = 1; C.v18 = 1; C.fly = true; }      /* перелёты вернулись — короче и мягче */                                          /* новый сайт — обучение один раз заново */
+  if (!C.v23) { C.v23 = 1; C.sfx = true; C.fit = false; }      /* тихие звуки и проверка «удобно ли глазам» — один раз при входе */
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
   const DEPTH = [0, .5, 1], DEPTHN = ['нет', 'слабый', 'средний'], NEARD = [2.8, 2.2, 1.75], NEARN = ['дальше', 'обычно', 'ближе'], DWELLS = [2, 2.5, 3, 3.5];
 
   const UA = navigator.userAgent, ANDROID = /Android/i.test(UA), IOS = /iPhone|iPad|iPod/i.test(UA) || (/Mac/i.test(UA) && navigator.maxTouchPoints > 1);
   const TOUCH = matchMedia('(pointer: coarse)').matches || ANDROID || IOS;
-  const N = () => window.ZGNative || null;                 /* мост приложения: речь, озвучка, экран */
+  const N = () => window.ZGNative || null;
+  /* ——— тихие звуки: всё рисуется самим телефоном (Web Audio), файлов и интернета не нужно ———
+     щелчок — когда кружок взгляда заполнился, мягкий «шшух» — в перелёте, тихий тон — прилетели.
+     На iPhone звуки молчат, если включён бесшумный режим (переключатель сбоку). */
+  const SFX = { ac: null, out: null, noise: null, last: {} };
+  function sfxUnlock() {
+    try {
+      if (!SFX.ac) {
+        const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+        SFX.ac = new A(); SFX.out = SFX.ac.createGain(); SFX.out.gain.value = .55;
+        const lp = SFX.ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; SFX.out.connect(lp); lp.connect(SFX.ac.destination);
+        const n = SFX.ac.sampleRate * 2, b = SFX.ac.createBuffer(1, n, SFX.ac.sampleRate), d = b.getChannelData(0); let x = 0;
+        for (let i = 0; i < n; i++) { x = x * .97 + (Math.random() * 2 - 1) * .03; d[i] = x * 6; }      /* «розовый» шум — мягче белого */
+        SFX.noise = b;
+      }
+      if (SFX.ac.state !== 'running') SFX.ac.resume();
+      const o = SFX.ac.createOscillator(), g = SFX.ac.createGain(); g.gain.value = 0; o.connect(g); g.connect(SFX.out); o.start(); o.stop(SFX.ac.currentTime + .02);   /* iOS: звук «разблокирован» касанием */
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { try { if (!document.hidden && on && SFX.ac && SFX.ac.state !== 'running') SFX.ac.resume().catch(() => {}); } catch (e) {} });      /* после звонка или сворачивания */
+  function tone(f0, f1, at, len, vol, type) {
+    const a = SFX.ac, o = a.createOscillator(), g = a.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f0, at); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, at + len);
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .008); g.gain.exponentialRampToValueAtTime(.0005, at + len);
+    o.connect(g); g.connect(SFX.out); o.start(at); o.stop(at + len + .05);
+  }
+  function whoosh(at, len, vol) {
+    const a = SFX.ac, s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = SFX.noise; f.type = 'bandpass'; f.Q.value = .9;
+    f.frequency.setValueAtTime(260, at); f.frequency.exponentialRampToValueAtTime(900, at + len * .45); f.frequency.exponentialRampToValueAtTime(320, at + len);
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + len * .4); g.gain.linearRampToValueAtTime(0, at + len);
+    s.connect(f); f.connect(g); g.connect(SFX.out); s.start(at, Math.random()); s.stop(at + len + .05);
+  }
+  function sfx(k, len) {
+    if (!C.sfx || !SFX.ac || SFX.ac.state !== 'running' || document.hidden) return;
+    const now = SFX.ac.currentTime; if (now - (SFX.last[k] || -9) < (k === 'hover' ? .09 : .15)) return; SFX.last[k] = now; SFX.cnt = (SFX.cnt || 0) + 1; SFX.lastK = k;
+    try {
+      if (k === 'hover') tone(1900, 1900, now, .035, .018);
+      else if (k === 'pick') { tone(740, 740, now, .09, .055, 'triangle'); tone(1110, 1110, now + .055, .13, .04, 'triangle'); }
+      else if (k === 'back') { tone(880, 880, now, .09, .045, 'triangle'); tone(620, 620, now + .055, .13, .035, 'triangle'); }
+      else if (k === 'fly') whoosh(now, Math.max(.6, len || 1.2), .07);
+      else if (k === 'swish') whoosh(now, .5, .045);
+      else if (k === 'land') { tone(523, 523, now, .45, .022); tone(784, 784, now + .04, .5, .016); }
+    } catch (e) {}
+  }
+                 /* мост приложения: речь, озвучка, экран */
   const D2R = Math.PI / 180, stage = $('stage');
 
   /* «Проверка телефона»: что реально выходит на этом телефоне — кадры, чёткость, датчик, голос */
@@ -89,7 +135,7 @@ var VR = (() => {
     /* всё, что требует касания (полный экран, датчики, микрофон, звук), просим сразу, пока оно «свежее» */
     if (TOUCH) full();
     viewportCover(true);
-    motionAsk(); voiceUnlock();
+    motionAsk(); voiceUnlock(); sfxUnlock();
     CT = window.city; T = CT.THREE; R3 = CT.R3; data();
     try { CT.closeCard(); CT.closeReg(); } catch (e) {}
     ['hits', 'tip', 'spot'].forEach(id => { const e = $(id); if (e) e.hidden = true; });
@@ -100,7 +146,7 @@ var VR = (() => {
     place = null; hist = []; list = null; law = null; fltDir = null; worldFade = 1; fadeTo = 0; FL = null; P.turn = 0; P.zoom = 1;
     V.intro = {}; V.tell = null; V.hello = null; V.wantTell = 0; V.want = C.voice && canHear();
     setPlace({ k: 'city' }, true);
-    if (C.taught2) show({ s: 'city' }); else show({ s: 'tour', i: 0 });
+    if (!C.fit) { show({ s: 'city' }); hist = []; show({ s: 'fit', first: 1 }); hist = []; } else if (C.taught2) show({ s: 'city' }); else show({ s: 'tour', i: 0 });
     const nt = $('vr-note');
     if (!TOUCH) { nt.textContent = 'Мышь с зажатой кнопкой — повернуть голову · щелчок — выбрать · Esc — выйти'; nt.hidden = false; setTimeout(() => { nt.hidden = true; }, 7000); }
     voiceStart(); last = performance.now(); requestAnimationFrame(loop);
@@ -154,8 +200,13 @@ var VR = (() => {
         .replace('mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s)', 'mix(vec3(.46,.45,.42),vec3(.58,.57,.52),s)')
         .replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8');
       gm.needsUpdate = true; W.halo.visible = false;
+      /* выноски сайта (коды ведомств, названия кварталов) — это слой страницы поверх 3D, в очках его не видно: не считаем их зря.
+         Узор материалов (камень, плитка, трава) в очках проще — телефон рисует город дважды, для каждого глаза */
+      if (CT.SIGN) { keep.sig = CT.SIGN.on; CT.SIGN.on = false; }
+      if (CT.UP && CT.UP.uTexOn) { keep.tex = CT.UP.uTexOn.value; CT.UP.uTexOn.value = Math.min(1, keep.tex); }
     } else if (keep) {
       const W = CT.WINM, gm = W.glass.material; gm.fragmentShader = keep.fs; gm.needsUpdate = true; W.halo.visible = keep.halo;
+      if (CT.SIGN && keep.sig != null) CT.SIGN.on = keep.sig; if (CT.UP && keep.tex != null) CT.UP.uTexOn.value = keep.tex;
       keep.hid.forEach(o => { o.visible = true; }); keep.sh.forEach(o => { o.castShadow = true; }); R3.shadowMap.needsUpdate = true;
       G.bg.visible = keep.bg; G.scene.background = keep.gbg; keep = null;
     }
@@ -225,8 +276,18 @@ var VR = (() => {
     R3.setPixelRatio(Math.min(devicePixelRatio || 1, 3)); R3.setSize(w, h, false);
     optics();
   }
+  /* сколько миллиметров в одном css-пикселе. Если ошибиться хоть на 2 %, картинки разъезжаются шире линз
+     и глазам приходится расходиться в стороны — отсюда «косят глаза». У iPhone плотность экрана известна точно */
+  function pxMM(w) {
+    const sw = Math.min(screen.width, screen.height), sh = Math.max(screen.width, screen.height), dpr = Math.round((devicePixelRatio || 1) * 100) / 100;
+    if (IOS && !/iPad/.test(UA) && sw < 500) {
+      if (dpr >= 3) { if (sw === 375 && sh === 812) return 25.4 * 3 / 467; if (sw === 360 && sh === 780) return 25.4 * 3 / 476; if (sw === 414 && sh === 736) return 25.4 / 401 * (1080 / 414); return 25.4 * 3 / 460; }
+      if (dpr >= 2) return 25.4 * 2 / 326;
+    }
+    return Math.min(.162, 142 / w);
+  }
   function optics() {
-    const w = E.w, h = E.h, mm = Math.min(.162, 142 / w), W2 = w * mm / 2, Hm = h * mm, f = LENS.scr, sep = Math.min((LENS.sep + C.gap) / 2, W2 - 8), MAX = 1.15;
+    const w = E.w, h = E.h, mm = pxMM(w), W2 = w * mm / 2, Hm = h * mm, f = LENS.scr, sep = Math.min((LENS.sep + C.gap) / 2, W2 - 8), MAX = 1.15;
     const ext = d => Math.min(MAX, d / f * bend((d / f) * (d / f)));
     const inn = ext(sep), out = ext(W2 - sep), ver = ext(Hm / 2);
     const pr = R3.getPixelRatio(), ppt = f / mm * pr * E.rs;
@@ -271,7 +332,7 @@ var VR = (() => {
     const ec = clamp((v.dist - 300) / 259, 0, 1), el = clamp(v.pitch * P.ke, 9 * D2R, (P.elm + (P.elc - P.elm) * ec * ec * (3 - 2 * ec)) * D2R), d = v.dist * kdOf(v.dist) * P.zoom + (P.corr || 0), cp = Math.cos(el);
     P.x = v.tx + d * Math.sin(v.yaw) * cp; P.y = v.ty + d * Math.sin(el); P.z = v.tz + d * Math.cos(v.yaw) * cp;
     P.base = v.yaw + P.turn; P.d = d; P.el = el;
-    P.sep = clamp(d * .008, .1, 4);                       /* объём: с высоты глаза «шире», иначе город плоский */
+    P.sep = clamp(d * .0065, .1, 3.3);                       /* объём: с высоты глаза «шире», иначе город плоский */
   }
   /* во сколько раз ближе камеры сайта: здание — целиком, вместе с подписями этажей; квартал — целиком, с запасом по бокам (в очках поле зрения шире);
      над городом — ближе, чтобы город был крупным. Между ними — плавно, поэтому и перелёты плавные */
@@ -308,7 +369,7 @@ var VR = (() => {
      Текст рисуется на холсте и висит в городе плоскостью. Размеры — в точках холста:
      карточка шириной 52°, обычный текст — 2,2°, мельче 1,8° не бывает. */
   const PW = 1024, PAD = 46, M_PX = 2 * 2.2 * Math.tan(26 * D2R) / PW;
-  const FF = '"Golos Text", system-ui, -apple-system, Roboto, sans-serif';
+  const FF = '"IBM Plex Sans", system-ui, -apple-system, Roboto, sans-serif';
   /* палитра сайта: тёмная панель как шапка сайта, кнопки как его кнопки, синий — его акцент */
   const COL = { bg: '#1e252e', bd: '#3a4552', tx: '#f1f3f5', sub: '#a9b3be', btn: '#29323d', btnB: '#3a4552', btnT: '#f1f3f5', pri: '#2f4a68', priB: '#4f6f95', on: '#8fb0d3', off: '#232a33', offT: '#6d7783', soft: '#252d37',
     r: ['#d4dee6', '#f4a95e', '#ff9187', '#ff9187'] };      /* цвета окон сайта: светлое, оранжевое, красное */
@@ -324,19 +385,21 @@ var VR = (() => {
     if (max && out.length > max) { out.length = max; let l = out[max - 1]; while (l && meas.measureText(l + '…').width > width) l = l.replace(/\s*\S$/, ''); out[max - 1] = l + '…'; }
     return out;
   }
-  /* стекло: полупрозрачная заливка, мягкий блик сверху и тонкая светлая рамка */
+  /* как на сайте: плоские тёмные плашки с тонкой рамкой и почти прямыми углами, без бликов.
+     Подписи и плашка внизу — с синей полосой слева, как подписи этажей на сайте */
   const GLS = {                                           /* непрозрачно: прозрачные только метки «Сюда» на земле */
-    panel: { f: '#1c232c', hi: 'rgba(255,255,255,.06)', b: '#3a4552' },
-    btn: { f: '#2a333e', hi: 'rgba(255,255,255,.08)', b: '#4a5665' },
-    pri: { f: '#3a5677', hi: 'rgba(255,255,255,.10)', b: '#7f9fc2' },
-    on: { f: '#47678c', hi: 'rgba(255,255,255,.12)', b: '#e3eefa', lw: 4 },
-    off: { f: '#222931', hi: 'rgba(255,255,255,0)', b: '#2c343e' },
-    soft: { f: '#252d37', hi: 'rgba(255,255,255,0)', b: '#333d49' },
-    cap: { f: '#2c4562', hi: 'rgba(255,255,255,.08)', b: '#6f8fb3' },
+    panel: { f: '#1e252e', b: '#3a4552' },
+    btn: { f: '#29323d', b: '#46525f' },
+    pri: { f: '#2f4a68', b: '#5d7ea6' },
+    on: { f: '#8fb0d3', b: '#d6e4f2', t: '#141a21' },
+    off: { f: '#20262e', b: '#2c343e' },
+    soft: { f: '#252d37', b: '#333d49' },
+    cap: { f: '#1e252e', b: '#3a4552', acc: '#8fb0d3' },
+    lab: { f: '#1e252e', b: '#3a4552', acc: '#8fb0d3' },
   };
   function glass(g, x, y, w, h, r, k) {
-    const K = GLS[k || 'btn']; rr(g, x, y, w, h, r); g.fillStyle = K.f; g.fill();
-    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, K.hi); gr.addColorStop(.55, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fill();
+    const K = GLS[k || 'btn']; r = Math.min(r, h < 100 ? 5 : 8); rr(g, x, y, w, h, r); g.fillStyle = K.f; g.fill();
+    if (K.acc) { g.save(); g.clip(); g.fillStyle = K.acc; g.fillRect(x, y, 9, h); g.restore(); rr(g, x, y, w, h, r); }
     g.lineWidth = K.lw || 2.5; g.strokeStyle = K.b; g.stroke();
   }
   function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
@@ -348,7 +411,7 @@ var VR = (() => {
       let size = s || 42; const fits = z => { meas.font = font(z, 600); return meas.measureText(b.t).width <= w - (s && s < 37 ? 14 : 24); }; if (!b.two) while (size > (s && s < 37 ? 32 : 35) && !fits(size)) size--; const ls = wrapT(b.t, size, 600, w - (s && s < 37 ? 14 : 24), b.two || !fits(size) ? 2 : 1), lh = size * 1.14;
       ops.push(g => {
         glass(g, x + 2, yy + 2, w - 4, h - 4, Math.min(24, h / 2 - 2), b.off ? 'off' : b.on ? 'on' : b.pri ? 'pri' : 'btn');
-        g.font = font(size, 600); g.textAlign = 'center'; g.fillStyle = b.off ? '#69737f' : COL.btnT;
+        g.font = font(size, 600); g.textAlign = 'center'; g.fillStyle = b.off ? '#69737f' : b.on ? GLS.on.t : COL.btnT;
         ls.forEach((l, i) => g.fillText(l, x + w / 2, yy + h / 2 + (i - (ls.length - 1) / 2) * lh + size * .35));
       });
       texts.push(ls.join(' ')); if (!b.off) hits.push({ x, y: yy, w, h, b });
@@ -376,7 +439,7 @@ var VR = (() => {
       } else if (b.k === 'row') {
         const two = !b.one, rw = iw - (b.r == null ? 30 : 78); let fs = 42; if (!two) for (meas.font = font(fs, 600); fs > 35 && meas.measureText(b.t).width > rw;) meas.font = font(--fs, 600); const ls = wrapT(b.t, fs, 600, rw, two ? 2 : 1), h = two ? 122 : 92, y1 = y, rk = b.r;
         ops.push(g => { glass(g, PAD - 8, y1 + 2, iw + 16, h - 4, 20, 'btn');
-          const tx0 = rk == null ? PAD + 18 : PAD + 62; if (rk != null) { const cx = PAD + 24, cy = y1 + h / 2; g.beginPath(); g.arc(cx, cy, rk >= 2 ? 20 : 11, 0, 6.2832); g.fillStyle = COL.r[rk]; g.fill(); if (rk >= 2) { g.fillStyle = COL.bg; g.font = font(32, 700); g.textAlign = 'center'; g.fillText('!', cx, cy + 11); } }
+          const tx0 = rk == null ? PAD + 18 : PAD + 62; if (rk != null) { const cx = PAD + 24, cy = y1 + h / 2; g.beginPath(); g.arc(cx, cy, rk >= 2 ? 20 : 11, 0, 6.2832); g.fillStyle = COL.r[rk]; g.fill(); if (rk >= 2) { g.fillStyle = COL.bg; g.font = font(32, 600); g.textAlign = 'center'; g.fillText('!', cx, cy + 11); } }
           g.font = font(fs, 600); g.fillStyle = COL.btnT; g.textAlign = 'left'; ls.forEach((l, i) => g.fillText(l, tx0, y1 + h / 2 + (i - (ls.length - 1) / 2) * 50 + 15)); });
         texts.push(ls.join(' ')); hits.push({ x: PAD - 10, y: y1, w: iw + 20, h, b }); y += h + 12;
       } else if (b.k === 'btns') {
@@ -384,7 +447,7 @@ var VR = (() => {
         b.l.forEach((q, i) => { const w = sm ? wt[i] + (av - tot) / n : av * wt[i] / tot;   /* в узкой панели место делим по длине слов */ btn(q, x, y, w, h, b.s); x += w + gp; }); y += h + 14;
       } else if (b.k === 'chips') {                       /* статус и состояние — как цветные метки на карточке сайта */
         const y1 = y, hh = 60; let x = PAD; meas.font = font(34, 600); const its = b.l.map(c => { const w = meas.measureText(c.t).width + (c.dot ? 74 : 44), o = { ...c, x, w }; x += w + 14; return o; });
-        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, hh / 2); g.fillStyle = '#252d37'; g.fill(); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
+        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, 5); g.fillStyle = '#252d37'; g.fill(); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
         its.forEach(c => texts.push(c.t)); y += hh + 10;
       } else if (b.k === 'set') {
         const h = 92, y1 = y, sq = 104;
@@ -433,7 +496,7 @@ var VR = (() => {
     'Фильтры': g => { g.beginPath(); g.moveTo(-24, -20); g.lineTo(24, -20); g.lineTo(6, 3); g.lineTo(6, 22); g.lineTo(-6, 16); g.lineTo(-6, 3); g.closePath(); g.stroke(); },
     'Глаза': g => { g.beginPath(); g.moveTo(-27, 0); g.quadraticCurveTo(0, -30, 27, 0); g.quadraticCurveTo(0, 30, -27, 0); g.closePath(); g.stroke(); g.beginPath(); g.arc(0, 0, 8, 0, 6.2832); g.fill(); },
     'Главная': g => { g.beginPath(); g.moveTo(-25, 0); g.lineTo(0, -23); g.lineTo(25, 0); g.moveTo(-17, -5); g.lineTo(-17, 21); g.lineTo(17, 21); g.lineTo(17, -5); g.stroke(); },
-    'Помощь': g => { g.beginPath(); g.arc(0, 0, 25, 0, 6.2832); g.stroke(); g.font = font(36, 700); g.textAlign = 'center'; g.fillText('?', 0, 13); },
+    'Помощь': g => { g.beginPath(); g.arc(0, 0, 25, 0, 6.2832); g.stroke(); g.font = font(36, 600); g.textAlign = 'center'; g.fillText('?', 0, 13); },
   };
   const MTIP = { search: 'Найти закон по теме или ведомству', filters: 'Отобрать законы: по кварталу и по состоянию', eyes: 'Если двоится, мелко или устали глаза', home: 'Вернуться к виду на весь город', help: 'Глаза и свет, обучение, выход' };
   const MENU = [['Поиск', 'search'], ['Фильтры', 'filters'], ['Главная', 'home'], ['Помощь', 'help']];
@@ -512,10 +575,22 @@ var VR = (() => {
     /* рамка вокруг этажа, на который смотрят (здание подсвечивает сам сайт — кольцом на земле) */
     ui.w = new T.Group(); CT.scene.add(ui.w);
     ui.box = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1, 1, 1)), new T.LineBasicMaterial({ color: 0x2f4a68, transparent: true, opacity: .95, fog: false, depthTest: false })); ui.box.renderOrder = 990; ui.box.visible = false; ui.w.add(ui.box);
-    drawMenu(); padsOn();
+    /* крестик для «Удобно глазам?»: стоит далеко, как город, — если картинки сдвинуты не так, он двоится */
+    ui.fitX = new T.Group(); ui.fitX.visible = false; ui.g.add(ui.fitX);
+    { const a = 2.7 * D2R, t = .2 * D2R, L = [[a * 2, t], [t, a * 2]];
+      L.forEach(([w, h]) => { const o = new T.Mesh(new T.PlaneGeometry(w + t * 2.2, h + t * 2.2), flatMat({ color: 0x141a22, opacity: .9 })), m = new T.Mesh(new T.PlaneGeometry(w, h), flatMat({ color: 0xf1f3f5 })); o.renderOrder = 1012; m.renderOrder = 1013; m.position.z = o.position.z = 0; ui.fitX.add(o, m); });
+      const r = ring(a * .62, a * .62 + t, 0x8fb0d3, 1); r.renderOrder = 1013; ui.fitX.add(r);
+      ui.fitX.traverse(o => { o.frustumCulled = false; }); }
+    drawMenu(); padsOn(); signsOn();
+  }
+  function fitFrame() {
+    const p = ui.main, v = !!(p && cur && cur.s === 'fit' && !p.dead); ui.fitX.visible = v; if (!v) return;
+    const D = 40, pt = Math.atan(Math.tan(p.pitch) + p.h / 2 / p.d) + 6 * D2R, cp = Math.cos(pt);
+    ui.fitX.position.set(-Math.sin(p.yaw) * cp * D, Math.sin(pt) * D, -Math.cos(p.yaw) * cp * D); ui.fitX.rotation.set(pt, p.yaw, 0, 'YXZ'); ui.fitX.scale.setScalar(D);
+    ui.fitX.children.forEach(m => { m.material.opacity = (m.material.userData.op || (m.material.userData.op = m.material.opacity)) * Math.min(1, p.a); });
   }
   function dropUI() {
-    pillsOff();
+    pillsOff(); signsOff();
     [ui.g, ui.h, ui.w].forEach(g => { if (!g) return; if (g.parent) g.parent.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) { if (m.map) m.map.dispose(); m.dispose(); } }); });
     ui.g = ui.h = ui.w = ui.main = ui.menu = null; cap.p = null; ui.dying = []; ui.side = []; OV = null; PADS = [];
     numbersOff();
@@ -549,16 +624,16 @@ var VR = (() => {
   /* ═══ место в городе: те же уровни и перелёты, что на сайте ═══ */
   const opened = pl => !!(pl && (pl.k === 'in' || pl.k === 'house' && !pl.plain));
   const samePlace = (a, b) => !!(a && b && a.k === b.k && a.d === b.d && a.t === b.t && a.f === b.f && !!a.plain === !!b.plain);
-  function fade(cb, v) { fadeTo = 1; fadeV = v || 3; fadeCb = cb; }
+  function fade(cb, v) { if (on && !fadeTo) sfx('swish'); fadeTo = 1; fadeV = v || 3; fadeCb = cb; }
   let FL = null, quick = false;
-  function nav(pl) {
+  function nav(pl, q) {
     P.orb = 0;      /* квартал и здание — всегда спереди, как на сайте: обойти можно уже на месте */
     if (pl.k === 'city') CT.goCity(); else if (pl.k === 'dir') CT.goSector(pl.d.id);
     else if (pl.k === 'house') { CT.goBuilding(pl.t.mk); CT.hideLabels(); }
     else if (pl.k === 'in') { CT.goFloor(pl.t.mk, pl.f); CT.G.goalYaw = CT.G.yaw = 0; numbers(); galBg(); }
     CT.setHover(null); CT.setHi(null); orbFix();
     /* перелёт короче, чем на сайте; если надо развернуться (смотрели сбоку или сзади) — чуть дольше, чтобы поворот был плавным */
-    if (CT.flight && CT.flight.d > .05) { const dy = Math.abs(wrapA(CT.flight.b.yaw - CT.flight.a.yaw)); CT.flight.d = FLY_S + .6 * Math.max(0, dy - .5) / Math.PI; }
+    if (CT.flight && CT.flight.d > .05) { const dy = Math.abs(wrapA(CT.flight.b.yaw - CT.flight.a.yaw)); CT.flight.d = FLY_S + .6 * Math.max(0, dy - .5) / Math.PI; if (!q) sfx('fly', CT.flight.d); }
   }
   const FLY_S = 1.15;
   /* город не квадратный: сбоку он длиннее. Чтобы с любой стороны он выглядел как при входе,
@@ -590,7 +665,7 @@ var VR = (() => {
     const what = place.k === 'city' ? 'Город' : place.k === 'dir' ? 'Квартал' : 'Здание', msg = `${what}: сторона ${sideN()} из 4`;
     if (!C.fly || quick) { fade(() => { CT.fly(to, 1); settle(); arrive(); caption(msg, 2.5); }, 2.4); return; }
     /* по дуге вокруг середины, как будто обходишь макет на столе; край поля зрения притушен, чтобы не укачивало */
-    CT.fly(to, Math.abs(k) > 1 ? 1500 : 1150); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
+    CT.fly(to, Math.abs(k) > 1 ? 1500 : 1150); sfx('fly', Math.abs(k) > 1 ? 1.5 : 1.15); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
   }
   /* ——— метки на земле вокруг города, квартала и здания: посмотрели на метку — перешли на ту сторону, как в игре ———
      Метка стоит там, куда вы попадёте: справа, слева и на дальней стороне. Видна сквозь здания, не мигает. */
@@ -605,7 +680,7 @@ var VR = (() => {
     if (k === 2) { g.beginPath(); g.arc(0, 6, 32, Math.PI * .95, Math.PI * 2.25, false); g.stroke(); g.beginPath(); g.moveTo(-48, 0); g.lineTo(-32, 28); g.lineTo(-10, 4); g.closePath(); g.fill(); }
     else { const s = k; g.beginPath(); g.moveTo(-36 * s, 0); g.lineTo(34 * s, 0); g.stroke(); g.beginPath(); g.moveTo(48 * s, 0); g.lineTo(16 * s, -28); g.lineTo(16 * s, 28); g.closePath(); g.fill(); }
     g.restore();
-    g.font = font(46, 700); g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 10; g.fillStyle = '#ffffff'; g.fillText('Сюда', cx, 268);
+    g.font = font(46, 600); g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 10; g.fillStyle = '#ffffff'; g.fillText('Сюда', cx, 268);
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
   }
   function padsOn() {
@@ -659,15 +734,15 @@ var VR = (() => {
   function setPlace(pl, now) {
     if (samePlace(place, pl)) return; const was = place; place = pl; FL = null; pillsOff(); ui.box.visible = false;
     const q = now || quick || !C.fly;
-    const go = () => { P.turn = 0; P.zoom = 1; nav(pl); if (q || pl.k === 'in') settle(); arrive(); };
+    const go = () => { P.turn = 0; P.zoom = 1; nav(pl, q || pl.k === 'in'); if (q || pl.k === 'in') settle(); arrive(); };
     if (now) { go(); return; }
     if (pl.k === 'in') {
       if (was && was.k === 'in' && was.t === pl.t) return fade(go, 2.4);                 /* соседний этаж того же здания */
       /* в этаж — подлетаем к нему так же, как потом улетим обратно, и шторка открывает галерею */
-      if (!q && !CT.G.on && CT.S0.level === 'building' && CT.S0.b && CT.S0.b.min.id === pl.t.mk) { P.turn = 0; P.zoom = 1; CT.fly(floorView(pl.t, pl.f), FLY_S * 1000); FL = { pl, t: 0, then: () => fade(go, 4) }; return; }
+      if (!q && !CT.G.on && CT.S0.level === 'building' && CT.S0.b && CT.S0.b.min.id === pl.t.mk) { P.turn = 0; P.zoom = 1; CT.fly(floorView(pl.t, pl.f), FLY_S * 1000); sfx('fly', FLY_S); FL = { pl, t: 0, then: () => fade(go, 4) }; return; }
       return fade(go, 2.4);
     }
-    if (CT.G.on || q) return fade(() => { P.turn = 0; P.zoom = 1; nav(pl); if (q) { settle(); arrive(); } else FL = { pl, t: 0 }; }, 2.4);
+    if (CT.G.on || q) return fade(() => { P.turn = 0; P.zoom = 1; nav(pl, q); if (q) { settle(); arrive(); } else FL = { pl, t: 0 }; }, 2.4);
     P.turn = 0; P.zoom = 1; nav(pl); FL = { pl, t: 0 };
   }
   /* прилетели: подписи этажей у здания, номера листов, плашка с названием */
@@ -680,7 +755,7 @@ var VR = (() => {
   }
   function flyFrame(dt) {
     if (!FL) return; FL.t += dt;
-    if (!CT.flight && FL.t > .12) { const th = FL.then; FL = null; if (th) { FL = { pl: place, t: 0, wait: 1 }; th(); } else arrive(); }
+    if (!CT.flight && FL.t > .12) { const th = FL.then; FL = null; if (th) { FL = { pl: place, t: 0, wait: 1 }; th(); } else { sfx('land'); arrive(); } }
   }
   function skipFlight() { if (!FL) return; if (FL.wait) return; settle(); flyFrame(1); }
 
@@ -698,7 +773,7 @@ var VR = (() => {
     });
     const d = 2.2, n = t.subs.length, ps = t.subs.map((so, i) => {
       const ls = so.laws.map(id => LAW[id]), pr = ls.filter(l => l.risk > 0).length;
-      return panel({ w: 580, pad: 10, order: 1009, b: [{ k: 'line', t: so.name, s: 31, w: 600, max: 2 }, { k: 'line', t: `Этаж ${i + 1}. ${zak(ls.length)}, ${pr ? pr + ' ' + plural(pr, 'проблемный', 'проблемных', 'проблемных') : 'без замечаний'}`, s: 27, fit: 22, c: pr ? COL.r[3] : COL.sub, max: 1 }] }, 0, 0, d);
+      return panel({ w: 580, pad: 10, order: 1009, glass: 'lab', b: [{ k: 'line', t: so.name, s: 31, w: 600, max: 2 }, { k: 'line', t: `Этаж ${i + 1}. ${zak(ls.length)}, ${pr ? pr + ' ' + plural(pr, 'проблемный', 'проблемных', 'проблемных') : 'без замечаний'}`, s: 27, fit: 22, c: pr ? COL.r[3] : COL.sub, max: 1 }] }, 0, 0, d);
     });
     const half = ps[0].w / 2 / d, yaw = right - 2.5 * D2R - Math.atan(half);
     /* снизу вверх, без наложений; если столбик выше поля зрения — сдвигаем вниз целиком */
@@ -717,7 +792,7 @@ var VR = (() => {
     CT.G.sheets.forEach((s, i) => {
       const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), tx = String(i + 1);
       g.beginPath(); g.arc(64, 64, 60, 0, 6.2832); g.fillStyle = '#23272d'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#ffffff'; g.stroke();
-      g.font = font(tx.length > 1 ? 58 : 66, 700); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.fillText(tx, 64, tx.length > 1 ? 84 : 87);
+      g.font = font(tx.length > 1 ? 58 : 66, 600); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.fillText(tx, 64, tx.length > 1 ? 84 : 87);
       const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
       const m = new T.Mesh(new T.CircleGeometry(.25, 40), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
       m.position.set(-1.72 / 2 + .06, 2.44 / 2 - .02, .04); m.renderOrder = 6; s.g.add(m); NUMS.push(m);
@@ -760,6 +835,56 @@ var VR = (() => {
       p.hits = [{ x: 0, y: 0, w: p.L.W, h: p.L.H, b: { id: n.side < 0 ? 'left' : 'right', t: nm, go, tip: n.f != null ? 'Соседний этаж' : n.t ? 'Перелететь к этому зданию' : 'Перелететь в этот квартал' } }]; ui.side.push(p);
     });
   }
+
+  /* ——— выноски, как на новом сайте: код ведомства у здания и название квартала у края города ———
+     Точка на земле, тонкая линия вверх и подпись. Размер постоянный для глаза, за зданиями прячется (как на сайте).
+     Кнопка сайта «Подписи» действует и здесь */
+  const SG = { g: null, codes: [], secs: [], dark: null, on: 0 };
+  function signTex(lines, sec) {
+    const dark = CT.dark, ink = dark ? '#eceef1' : '#23272d', mut = dark ? '#a7aeb8' : '#626871', halo = dark ? 'rgba(22,26,33,.95)' : 'rgba(250,250,248,.95)';
+    const c = document.createElement('canvas'), g = c.getContext('2d'), F = [[sec ? 34 : 46, 600, sec ? .09 : .05, ink], [30, 400, 0, mut]];
+    const wOf = (t, f) => { g.font = font(f[0], f[1]); let w = 0; for (const ch of t) w += g.measureText(ch).width + f[0] * f[2]; return w; };
+    const W = Math.ceil(Math.max(...lines.map((t, i) => wOf(t, F[i])))) + 40, H = sec ? 112 : 76; c.width = W; c.height = H;
+    let y = sec ? 44 : 54;
+    lines.forEach((t, i) => { const f = F[i]; g.font = font(f[0], f[1]); g.lineJoin = 'round'; let x = 16;
+      for (const ch of t) { g.lineWidth = 9; g.strokeStyle = halo; g.strokeText(ch, x, y); g.fillStyle = f[3]; g.fillText(ch, x, y); x += g.measureText(ch).width + f[0] * f[2]; } y += 46; });
+    if (!sec) { g.fillStyle = ink; g.globalAlpha = .62; g.fillRect(0, H - 5, W, 2.5); }
+    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4; return { tx, a: W / H };
+  }
+  function signsOff() { if (SG.g) { SG.g.parent && SG.g.parent.remove(SG.g); SG.g.traverse(o => { if (o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } if (o.geometry) o.geometry.dispose(); }); } SG.g = null; SG.codes = []; SG.secs = []; }
+  function signsOn() {
+    signsOff(); const S = CT.SIGN; if (!S || !S.list) return; SG.g = new T.Group(); SG.g.renderOrder = 980; CT.scene.add(SG.g); SG.dark = CT.dark;
+    const mk = (lines, sec, col) => {
+      const t = signTex(lines, sec), sp = new T.Sprite(new T.SpriteMaterial({ map: t.tx, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+      sp.center.set(sec ? .04 : 0, 0); sp.renderOrder = 982; sp.a = t.a; sp.lines = lines; sp.sec = sec;
+      const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(6), 3));
+      const ln = new T.Line(lg, new T.LineBasicMaterial({ color: col || (CT.dark ? '#eceef1' : '#23272d'), transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false })); ln.renderOrder = 981; ln.frustumCulled = false;
+      const dot = new T.Mesh(new T.RingGeometry(.55, 1, 20).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: col || (CT.dark ? '#eceef1' : '#23272d'), transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: T.DoubleSide })); dot.renderOrder = 981;
+      SG.g.add(sp, ln, dot); return { sp, ln, dot, o: 0 };
+    };
+    for (const s of S.list) SG.codes.push({ ...mk([s.t], 0), s });
+    for (const q of S.q || []) { const d = CT.SECTORS[q.k], n = CT.DATA.laws.filter(l => CT.sectorOf(l.m) === q.k).length; SG.secs.push({ ...mk([d.name.toUpperCase(), zak(n)], 1, d.color), q }); }
+  }
+  const _sa = { x: 0, z: 0 };
+  function signsFrame(dt) {
+    if (!SG.g) return; if (SG.dark !== CT.dark) return signsOn();
+    const S0 = CT.S0, lv = (S0.level === 'city' || S0.level === 'sector') && !S0.spot && !P.gal && !(place && (place.k === 'house' || place.k === 'in')), want = lv && (keep ? keep.sig !== false : true) ? 1 : 0;
+    SG.on += (want - SG.on) * Math.min(1, dt * 5); SG.g.visible = SG.on > .01; if (!SG.g.visible) return;
+    const eye = new T.Vector3(P.x, P.y, P.z), A = new T.Vector3(), put3 = (it, x, z, up, hDeg, op) => {
+      A.set(x, .32, z); const d = A.distanceTo(eye), hh = d * Math.tan(hDeg * D2R), L = d * Math.tan(up * D2R);
+      it.sp.position.set(x, .32 + L, z); it.sp.scale.set(hh * it.sp.a, hh, 1);
+      const p = it.ln.geometry.attributes.position; p.setXYZ(0, x, .32, z); p.setXYZ(1, x, .32 + L, z); p.needsUpdate = true;
+      it.dot.position.set(x, .34, z); it.dot.scale.setScalar(d * Math.tan(.32 * D2R));
+      it.o += (op - it.o) * Math.min(1, dt * 8); const o = it.o * SG.on; it.sp.material.opacity = o; it.ln.material.opacity = o * .62; it.dot.material.opacity = o; it.sp.visible = it.ln.visible = it.dot.visible = o > .01;
+    };
+    const SX = CT.SIGNX || {};
+    for (const it of SG.codes) {
+      const s = it.s, b = s.b, r = b.g.rotation.y, Sd = s.side, hz = Sd % 2 ? b.w / 2 : b.d / 2, an = r + Sd * Math.PI / 2, off = Sd === 0 ? (SX[b.id] || 0) : 0;
+      _sa.x = b.g.position.x + Math.sin(an) * hz + Math.cos(an) * off; _sa.z = b.g.position.z + Math.cos(an) * hz - Math.sin(an) * off;
+      put3(it, _sa.x, _sa.z, 1.6, 2.5, s.f * s.v * (1 - b.sink) * (1 - .75 * CT.DIM[b.sec].value));
+    }
+    for (const it of SG.secs) { const q = it.q; put3(it, q.x, q.z, 2.6, 5.2, S0.level === 'city' && q.k !== S0.sec ? 1 - .7 * CT.DIM[q.k].value : 0); }
+  }
   /* ═══ экраны ═══ */
   let hist = [], cur = null, list = null, law = null, fltDir = null;
   const cut = (t, n) => { const w = String(t).replace(/[«»"]/g, '').split(/\s+/); return w.slice(0, n).join(' ').replace(/[,;(\-–]+$/, '').replace(/\s+(и|в|на|о|об|с|по|от|для|или|за|к|из)$/i, ''); };
@@ -790,6 +915,7 @@ var VR = (() => {
       /* плашку с названием ставим над тем, что видно, — как заголовок сайта; она не заслоняет здания и листы */
       if (v.low) { ui.main.bot = plaqueBot(v); ui.main.pitch = Math.atan(Math.tan(ui.main.bot) + ui.main.h / 2 / ui.main.d); put(ui.main); }
     }
+    if (ui.main && v.fit) { ui.main.pitch = -9 * D2R; put(ui.main); }      /* карточка пониже — крестик над ней на уровне глаз */
     if (ui.main) ui.main.low = !!v.low;
     caption(FL ? flyName(FL.pl) : v.cap || '', FL ? 1.6 : v.cap ? 6 : 0); sides();
     if (how !== 'same') { G.calm = 2.5; G.off = null; G.offT = 0; }
@@ -1007,6 +1133,18 @@ var VR = (() => {
       return { b: [{ k: 'title', t: 'Фильтры', s: 50 }, { k: 'line', t: INTRO.filters, s: 38, c: COL.sub }, { k: 'gap', h: 4 }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(0, 3).map(D) }, { k: 'btns', s: 36, h: 94, l: DIRS.slice(3).map(D) }, { k: 'line', t: 'Теперь состояние законов', s: 38, c: COL.sub }, { k: 'gap', h: 4 },
         { k: 'btns', s: 36, h: 92, l: [F('bad'), F('3')] }, { k: 'btns', s: 36, h: 92, l: [F('2'), F('1')] }, { k: 'btns', s: 36, h: 92, l: [F('overlap'), F('0')] }, { k: 'btns', s: 38, h: 92, l: [B('bytheme', 'По подсфере', () => show({ s: 'mins', p: 0 }), { tip: 'Выбрать ведомство, потом его подсферу' }), bk()] }], say: 'Какие законы показать' };
     },
+    /* «Удобно глазам?» — один раз при входе и в «Глаза»: крестик далеко, как город. Двоится или тянет — сдвигаем картинки */
+    fit: s => {
+      const gv = C.gap ? (C.gap < 0 ? 'ближе на ' : 'шире на ') + Math.abs(C.gap) + ' мм' : 'как обычно';
+      const done = () => { C.fit = true; save(); if (s.first) { if (C.taught2) home(); else show({ s: 'tour', i: 0 }); } else back(); };
+      return { fit: 1, b: [{ k: 'title', t: 'Удобно глазам?' },
+        { k: 'line', t: 'Посмотрите на крестик над карточкой. Он должен быть один и смотреться спокойно.', s: 40, c: COL.tx, max: 3 },
+        { k: 'line', t: 'Двоится или глаза тянет в стороны — «Ближе». Тянет к носу — «Шире».', s: 36, c: COL.sub, max: 3 },
+        { k: 'line', t: 'Картинки: ' + gv, s: 36, c: COL.sub, max: 1 }, { k: 'gap', h: 8 },
+        { k: 'btns', l: [B('fit-', 'Ближе', () => { C.gap = Math.max(-10, C.gap - 2); tune(); }, { rep: 1, off: C.gap <= -10, tip: 'Свести картинки ближе друг к другу' }), B('fit+', 'Шире', () => { C.gap = Math.min(10, C.gap + 2); tune(); }, { rep: 1, off: C.gap >= 10, tip: 'Развести картинки шире' })] },
+        { k: 'btns', l: [B('fitd', C.depth ? 'Меньше объёма' : 'Объём выключен', () => { C.depth = Math.max(0, C.depth - 1); tune(); }, { rep: 1, off: !C.depth, tip: 'Город станет площе, глазам легче' }), B('fitok', 'Удобно', done, { pri: 1 })] }],
+        say: 'Посмотрите на крестик. Если двоится, сдвиньте картинки' };
+    },
     eyes: () => {
       const ET = { Картинки: 'Сводит две картинки в одну, если двоится', Объём: 'Насколько город кажется объёмным', Карточки: 'Ближе — крупнее текст, дальше — спокойнее глазам', Взгляд: 'Сколько держать взгляд, чтобы открылось' };
       const S = (n, v, dec, inc, a, b) => ({ k: 'set', n, v, dec: B('-' + n, '−', () => { dec(); tune(); }, { off: a, rep: 1, tip: ET[n] }), inc: B('+' + n, '+', () => { inc(); tune(); }, { off: b, rep: 1, tip: ET[n] }) });
@@ -1015,7 +1153,7 @@ var VR = (() => {
         S('Объём', DEPTHN[C.depth], () => { C.depth--; }, () => { C.depth++; }, C.depth <= 0, C.depth >= 2),
         S('Карточки', NEARN[C.near], () => { C.near--; }, () => { C.near++; }, C.near <= 0, C.near >= 2),
         S('Взгляд', String(C.dwell).replace('.', ',') + ' с', () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) - 1]; }, () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) + 1]; }, C.dwell <= 2, C.dwell >= 3.5),
-        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' })] }, { k: 'btns', l: [B('day', CT.dark ? 'Сделать день' : 'Сделать вечер', () => setDay(CT.dark), { rep: 1, tip: 'Светлый или вечерний город, как кнопка на сайте' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
+        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' }), B('sfx', C.sfx ? 'Звуки: да' : 'Звуки: нет', () => { C.sfx = !C.sfx; tune(); if (C.sfx) { sfxUnlock(); sfx('pick'); } }, { rep: 1, tip: 'Тихий щелчок при выборе и шорох в перелёте' })] }, { k: 'btns', l: [B('fitgo', 'Проверить, удобно ли глазам', () => show({ s: 'fit' }), { tip: 'Крестик вдали: один он или двоится' })] }, { k: 'btns', l: [B('day', CT.dark ? 'Сделать день' : 'Сделать вечер', () => setDay(CT.dark), { rep: 1, tip: 'Светлый или вечерний город, как кнопка на сайте' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly', 'sfx'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
     help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите здание, этаж или тему. Скажите «расскажи», и я расскажу. «Обойди город» — посмотреть с другой стороны.', s: 38, max: 3 }, { k: 'gap', h: 14 },
@@ -1102,6 +1240,7 @@ var VR = (() => {
   function hitUI(p) { if (!p || p.dead || ((FL || ui.lifting) && p !== ui.menu)) return null; const q = onPanel(p, H.yaw, H.pitch); if (!q) return null; const L = p.L || { W: p.c.width, H: p.c.height }; if (q.x < -30 || q.y < -30 || q.x > L.W + 30 || q.y > L.H + 30) return null; return { p, hit: p.hits.find(h => { const m = h.b.id === 'back' && p === ui.menu ? 24 : 6; return q.x > h.x - m && q.x < h.x + h.w + m && q.y > h.y - m && q.y < h.y + h.h + Math.min(m, 6); }) || null }; }
   function look() {
     for (const p of [ui.main, ui.menu, ...ui.side, ...ui.pills]) { const r = hitUI(p); if (r) return r.hit ? { key: 'u:' + r.hit.b.id, b: r.hit.b, go: r.hit.b.go, p, hit: r.hit, d: p.d, rep: r.hit.b.rep, f: r.hit.b.f, pill: p.pill } : { none: 1, d: p.d }; }
+    if (cur && cur.s === 'fit' && ui.fitX && ui.fitX.visible) return { none: 1, d: 40 };      /* точка взгляда — на глубине крестика, чтобы не двоилась сама */
     if (ui.modal || worldFade > .3 || FL || ui.lifting || !place) return { none: 1, d: ui.main ? ui.main.d : 2.2 };
     aimSite(); const [x, y] = mid(), S = CT.S0;
     { const pd = padLook(tmpV.set(0, 0, -1).applyQuaternion(CT.cam.quaternion).clone()); if (pd) return pd; }      /* метки на земле — раньше зданий: они видны сквозь них */
@@ -1149,7 +1288,7 @@ var VR = (() => {
     if (G.from && H.dir.angleTo(G.from) > 2.5 * D2R) G.from = null; /* карточка открылась прямо под взглядом — ждём, пока человек шевельнёт головой: само ничего не нажимается */ if (!G.from) G.wait = 0;
     if (t.key && t.key === G.key) { G.lost = 0; if (rest) G.hold = 0; else if (!idle && !G.cool && !G.from) G.hold += dt; }
     else if (G.key && (G.lost += dt) < .18) { /* моргание и дрожь не сбрасывают кружок */ }
-    else { G.key = t.key || null; G.hold = 0; G.lost = 0; G.t = t.key ? t : null; if (t.key) label(t.mute ? '' : t.p ? t.b.tip || '' : t.label || '', t.p ? '' : t.sub, t.subc); }
+    else { G.key = t.key || null; G.hold = 0; G.lost = 0; G.t = t.key ? t : null; if (t.key && (t.p || /^p:/.test(t.key)) && !idle) sfx('hover'); if (t.key) label(t.mute ? '' : t.p ? t.b.tip || '' : t.label || '', t.p ? '' : t.sub, t.subc); }
     if (t.key === G.key && t.key) G.t = t;
     /* строки списка и листы сначала дают себя прочитать, и только потом заполняется кружок */
     const lead = G.t && (G.t.docm || (G.t.b && G.t.b.k === 'row')) ? .5 : .2, need = G.key === 'u:back' || G.t && G.t.rep ? Math.min(C.dwell, 1.5) : C.dwell, pr = G.key ? clamp((G.hold - lead) / (need - lead), 0, 1) : 0, vis = pr > 0;
@@ -1157,13 +1296,13 @@ var VR = (() => {
     ui.low.visible = vis && !(G.t && (G.t.pill || G.t.docm && G.t.mute)); ui.r0.visible = ui.r1.visible = vis; if (vis) { part(ui.r1, pr); part(ui.r2, pr); }
     if (pr >= 1) fire();
   }
-  function fire() { const t = G.t; G.hold = 0; G.cool = .9; G.from = t && t.rep ? null : H.dir.clone(); G.wait = 0; ui.low.visible = ui.r1.visible = false; if (t && t.go) t.go(); }
+  function fire() { const t = G.t; G.hold = 0; G.cool = .9; G.from = t && t.rep ? null : H.dir.clone(); G.wait = 0; ui.low.visible = ui.r1.visible = false; if (t && t.go) { sfx(t.key === 'u:back' ? 'back' : 'pick'); t.go(); } }
   function label(t, sub, subc) {
     const g = ui.lc.getContext('2d'), W = 880; g.clearRect(0, 0, W, 186); ui.lab.visible = !!t; if (!t) return;
     const ls = wrapT(t, 40, 600, W - 70, 2); g.font = font(40, 600); let w = Math.max(...ls.map(l => g.measureText(l).width)); if (sub) { g.font = font(36, 600); w = Math.min(W - 6, Math.max(w, g.measureText(sub).width)); } w += 56; w = Math.min(w, W - 4); const h = ls.length * 50 + 24 + (sub ? 46 : 0);
-    glass(g, (W - w) / 2 + 2, 4, w - 4, h - 4, 26, 'panel'); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
+    glass(g, (W - w) / 2 + 2, 4, w - 4, h - 4, 26, 'lab'); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
   }
-  function tapNow() { if (FL) return skipFlight(); if (ui.lifting) return; const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
+  function tapNow() { sfxUnlock(); if (FL) return skipFlight(); if (ui.lifting) return; const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
   /* ═══ голос ═══
      Слушает, пока человек в очках. Пока говорит сама — не слушает, чтобы не услышать себя.
      На Android каждый новый запуск слуха пищит, поэтому после долгой тишины голос засыпает
@@ -1307,6 +1446,9 @@ var VR = (() => {
     if (a === 'side') return sideGo(i.d);
     if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide' && cur.s !== 'dir' && cur.s !== 'in') return note(ui.main ? ui.main.texts[0] : 'Вы на главной'); if (t && t.label) return note(cut(t.label, 10)); return note(place.k === 'in' ? `${place.t.m.short}, этаж ${place.f + 1}: ${place.t.subs[place.f].name}` : place.t ? place.t.m.short : place.d ? place.d.name : 'Вы над городом'); }
     if (a === 'open') { if (V.maybe && now2() - V.maybe.t < 9000) { const m = V.maybe.a; V.maybe = null; return run(m, ''); } const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house' || cur.s === 'in') return allHere(); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на здание и скажите «открой»'); }
+    if (a === 'sfxoff') { C.sfx = false; save(); if (cur && /^(eyes|fit)$/.test(cur.s)) show(cur, 'same'); return caption('Звуки выключены', 3); }
+    if (a === 'sfxon') { C.sfx = true; save(); sfxUnlock(); sfx('pick'); if (cur && /^(eyes|fit)$/.test(cur.s)) show(cur, 'same'); return caption('Звуки включены', 3); }
+    if (a === 'fit') return cur && cur.s === 'fit' ? tell() : show({ s: 'fit' });
     if (a === 'mute') { C.sound = false; save(); stopTell(); hush(); return caption('Озвучка выключена', 3); }
     if (a === 'unmute') { C.sound = true; C.quiet = false; save(); return note('Озвучка включена'); }
     if (a === 'center') { recenter(); return caption('Вид выровнен', 2); }
@@ -1317,7 +1459,7 @@ var VR = (() => {
   function pickVoice() { try { const vs = speechSynthesis.getVoices().filter(v => /^ru/i.test(v.lang)); ruVoice = vs.find(v => /enhanced|premium|natural/i.test(v.name)) || vs.find(v => /milena|katya|irina|google/i.test(v.name)) || vs[0] || null; } catch (e) {} }
   if (window.speechSynthesis) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} }
   const INTRO = { city: 'Посмотрите на здание или на квартал — и перелетим туда.', search: 'Можно искать по темам или по ведомствам.', filters: 'Выберите квартал и состояние законов.', eyes: 'Если двоится, меняйте «Картинки», пока не сойдётся.', help: 'Здесь обучение, экскурсия и выход.' };
-  const TITLES = { city: 'Главная', search: 'Поиск', filters: 'Фильтры', eyes: 'Глаза', help: 'Помощь' };
+  const TITLES = { city: 'Главная', search: 'Поиск', filters: 'Фильтры', eyes: 'Глаза', help: 'Помощь', fit: 'Удобно глазам' };
   /* первый раз — с пояснением или числом, потом — только название. Возврат к дому и обновление карточки — молча */
   function greet(s, how) {
     if (C.quiet || !C.sound || how === 'same') return null; const id = s.s + (s.d ? s.d.id : s.t ? s.t.mk : '') + (s.f == null ? '' : s.f), again1 = V.intro[id]; V.intro[id] = 1;
@@ -1404,6 +1546,7 @@ var VR = (() => {
 
   /* ═══ кадр ═══ */
   function uiFrame(dt) {
+    fitFrame();
     flyFrame(dt);
     H.body = (H.body || 0) + (H.yaw - (H.body || 0)) * Math.min(1, dt / 5);      /* куда человек в среднем повёрнут телом */
     /* представиться или рассказать — когда уже прилетели */
@@ -1429,7 +1572,7 @@ var VR = (() => {
   /* сайт живёт как обычно (люди, машины, раскрытие этажей), только смотрим мы его глазами */
   function world(dt) {
     CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
-    corrFrame(dt); pose(); padsFrame(dt);
+    corrFrame(dt); pose(); padsFrame(dt); signsFrame(dt);
     const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; const vz = -(G2.R || 6) * (G2.sheets.some(s => s.y < 0) ? .12 : .3);
       for (const s of G2.sheets) { if (s.glow) s.glow.material.opacity = .72;      /* без мигания подсветки */
         /* лист под взглядом подаётся к вам и становится крупнее — так его можно прочитать */
@@ -1455,6 +1598,6 @@ var VR = (() => {
   }
   let last = 0;
   function loop(now) { if (!on) return; const ms = now - last; last = now; if (!api.hold) frame(Math.min(.05, Math.max(0, ms / 1000))); requestAnimationFrame(loop); }
-  return Object.assign(api, { list: () => list, flying: () => !!FL || !!ui.lifting, px: M_PX, open: openLaw, frame, ask, enter, exit, heard, run, ui, H, P, G, V, E, C, cap, J, optics, recenter, pose, aim: aimSite, look, data: () => ({ LAW, TOWERS, DIRS, TMAP }),
+  return Object.assign(api, { SG, snd: () => ({ st: SFX.ac ? SFX.ac.state : 'none', n: SFX.cnt || 0, k: SFX.lastK || '' }), scr: () => cur && cur.s, list: () => list, flying: () => !!FL || !!ui.lifting, px: M_PX, open: openLaw, frame, ask, enter, exit, heard, run, ui, H, P, G, V, E, C, cap, J, optics, recenter, pose, aim: aimSite, look, data: () => ({ LAW, TOWERS, DIRS, TMAP }),
     state: () => ({ cur, hist: hist.length, list, law, place, worldFade, modal: ui.modal, say: ui.say, level: CT.S0.level, gal: P.gal, texts: (ui.main ? ui.main.texts : []).concat(ui.pills.flatMap(p => p.texts), cap.t ? [cap.t] : []), hits: ui.main ? ui.main.hits.map(h => h.b.id) : [], menu: ui.menu ? ui.menu.texts : [] }) });
 })();

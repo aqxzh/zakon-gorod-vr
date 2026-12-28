@@ -6,7 +6,7 @@ import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url
 const D = path.dirname(fileURLToPath(import.meta.url)), rd = (f, e = 'utf8') => fs.readFileSync(path.join(D, f), e), safe = s => s.replace(/<\/script/gi, '<\\/script');
 const SRC = rd('index.html');
 const swap = (h, a, b) => { if (h.split(a).length !== 2) throw new Error('не нашла место: ' + a.slice(0, 80)); return h.split(a).join(b); };
-const CDN3 = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js', FONT = w => `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/golos-text@5/${w}.css">`;
+const CDN3 = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js', FONT = w => `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/${w}.css">`;
 const DATA_A = "try{const r=await fetch('data.json');if(!r.ok)throw 0;DATA=await r.json();}", DATA_B = "try{if(window.__DATA)DATA=window.__DATA;else{const r=await fetch('data.json');if(!r.ok)throw 0;DATA=await r.json();}}";
 
 /* ——— 1. одним файлом ——— */
@@ -14,7 +14,7 @@ const DATA_A = "try{const r=await fetch('data.json');if(!r.ok)throw 0;DATA=await
   let h = SRC;
   const b64 = s => Buffer.from(s).toString('base64');
   h = swap(h, CDN3, 'data:text/javascript;base64,' + b64(rd('vendor/three.module.min.js')));
-  for (const w of ['400', '600', '700']) {
+  for (const w of ['400', '500', '600']) {
     const css = rd(`vendor/fonts/${w}.css`).replace(/url\(\.\/([^)]+\.woff2)\)/g, (m, f) => `url(data:font/woff2;base64,${rd('vendor/fonts/' + f, null).toString('base64')})`);
     h = swap(h, FONT(w), `<style>${css}</style>`);
   }
@@ -32,7 +32,7 @@ if (fs.existsSync(path.join(A, 'node_modules/esbuild'))) {
   for (const f of ['data.json', 'vr.js', 'vr-voice.js', 'icon-180.png', 'vendor/three.module.min.js']) fs.copyFileSync(path.join(D, f), path.join(W, f));
   for (const f of fs.readdirSync(path.join(D, 'vendor/fonts'))) fs.copyFileSync(path.join(D, 'vendor/fonts', f), path.join(W, 'vendor/fonts', f));
   let h = swap(SRC, CDN3, './vendor/three.module.min.js');
-  for (const w of ['400', '600', '700']) h = swap(h, FONT(w), `<link rel="stylesheet" href="vendor/fonts/${w}.css">`);
+  for (const w of ['400', '500', '600']) h = swap(h, FONT(w), `<link rel="stylesheet" href="vendor/fonts/${w}.css">`);
   h = swap(h, '<script src="vr-voice.js"></script>', '<script src="native.js"></script>\n<script src="vr-voice.js"></script>');
   fs.writeFileSync(path.join(W, 'index.html'), h);
   createRequire(path.join(A, 'package.json'))('esbuild').buildSync({ entryPoints: [path.join(A, 'src/native.js')], bundle: true, minify: true, format: 'iife', target: 'es2019', outfile: path.join(W, 'native.js') });
