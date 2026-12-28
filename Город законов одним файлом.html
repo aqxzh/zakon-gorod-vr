@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Город законов">
+<link rel="apple-touch-icon" href="data:image/png;base64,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">
 <title>Город законов Казахстана</title>
 <meta name="description" content="348 базовых законов Казахстана как трёхмерный город: 22 ведомства, этажи-подсферы, окна-законы.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='5' width='20' height='24' rx='3' fill='%232f4a68'/%3E%3Cpath d='M11 11h4v4h-4zM18 11h4v4h-4zM11 19h4v4h-4z' fill='%23fff'/%3E%3Cpath d='M18 19h4v4h-4z' fill='%23c93a2f'/%3E%3C/svg%3E">
@@ -789,6 +794,20 @@ var VR = (() => {
   const N = () => window.ZGNative || null;                 /* мост приложения: речь, озвучка, экран */
   const D2R = Math.PI / 180, stage = $('stage');
 
+  /* «Проверка телефона»: что реально выходит на этом телефоне — кадры, чёткость, датчик, голос */
+  const DG = { n: 0, s: 0, worst: 0, fps: 0, ms: 0, w: 0, ev: 0, rate: 0, t: 0, tris: 0, calls: 0, gpu: '', samples: 0, slow: 0 };
+  function diagFrame(dt) {
+    DG.n++; DG.s += dt; DG.worst = Math.max(DG.worst, dt); DG.t += dt;
+    if (DG.t >= 1) { DG.fps = DG.n / DG.s; DG.ms = DG.s / DG.n * 1000; DG.w = DG.worst * 1000; DG.rate = DG.ev / DG.t; DG.n = DG.s = DG.worst = DG.ev = DG.t = 0; if (DG.fps < 40) DG.slow++; return true; }
+    return false;
+  }
+  function diagGpu() {
+    if (DG.gpu) return; try { const gl = R3.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); DG.gpu = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).replace(/ANGLE \(|\)$/g, '').slice(0, 48); DG.samples = gl.getParameter(gl.MAX_SAMPLES) || 0; DG.gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext; } catch (e) { DG.gpu = '—'; }
+  }
+  const STANDALONE = () => !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
+  let vpMeta = null;
+  /* на iPhone картинка должна занять и место у «чёлки», иначе Safari оставляет поля */
+  function viewportCover(v) { const m = document.querySelector('meta[name=viewport]'); if (!m) return; if (v) { vpMeta = m.content; if (!/viewport-fit/.test(vpMeta)) m.content = vpMeta + ',viewport-fit=cover'; } else if (vpMeta != null) { m.content = vpMeta; vpMeta = null; } }
   let on = false, T = null, R3 = null, CT = null, t0 = 0, clock = 0, NOW = 0, T0 = performance.now();
   const api = { on: false };
 
@@ -801,7 +820,9 @@ var VR = (() => {
     no.hidden = true;
     if (!TOUCH) { no.hidden = false; no.textContent = 'Вы на компьютере — это режим для проверки: голова — мышь с зажатой кнопкой, выбор — взгляд или щелчок, выход — Esc.'; }
     else if (!window.isSecureContext) { no.hidden = false; no.textContent = 'Сайт открыт без https — телефон не даст ему датчик поворота и микрофон. Откройте его по адресу https://'; }
-    if (C.seen && no.hidden) return enter();
+    else if (IOS && !STANDALONE() && !N()) { no.hidden = false; no.textContent = 'На iPhone полосы Safari мешают картинке. Лучше так: «Поделиться» → «На экран «Домой»», и открывать город с этой иконки — тогда на весь экран.'; }
+    if (C.seen && (no.hidden || C.iosOk)) return enter();
+    if (IOS && !STANDALONE()) C.iosOk = true;      /* совет про экран «Домой» показываем один раз */
     $('vrs').hidden = false; $('vrs-go').focus();
   }
   const sheetOff = () => { $('vrs').hidden = true; };
@@ -833,6 +854,7 @@ var VR = (() => {
     if (on || !window.cityReady) return false;
     /* всё, что требует касания (полный экран, датчики, микрофон, звук), просим сразу, пока оно «свежее» */
     if (TOUCH) full();
+    viewportCover(true);
     motionAsk(); voiceUnlock();
     CT = window.city; T = CT.THREE; R3 = CT.R3; data();
     try { CT.closeCard(); CT.closeReg(); } catch (e) {}
@@ -853,7 +875,7 @@ var VR = (() => {
   function exit() {
     if (!on) return;
     const lastLaw = law;
-    on = api.on = false; voiceStop(); awake(false);
+    on = api.on = false; voiceStop(); awake(false); viewportCover(false);
     if (N()) N().landscape(false);
     try { if (document.fullscreenElement) document.exitFullscreen(); if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
     usedFS = false;
@@ -918,6 +940,7 @@ var VR = (() => {
     if (E && E.requestPermission) E.requestPermission().then(r => { if (r !== 'granted' && on) note('Телефон не дал датчик поворота. Разрешите «Движение и ориентация» и войдите снова.'); }).catch(() => {});
   }
   addEventListener('deviceorientation', e => {
+    if (on) DG.ev++;
     if (!on || !T || e.beta == null || e.gamma == null) return;
     const a = (e.alpha || 0) * D2R, b = e.beta * D2R, g = e.gamma * D2R;
     /* где верх относительно корпуса: так узнаём, каким боком лежит телефон, даже если поворот экрана заблокирован */
@@ -1033,7 +1056,7 @@ var VR = (() => {
       const b = E.b[e], o = (e ? .5 : -.5) * s * DEPTH[C.depth], ou = (e ? .5 : -.5) * .064 * DEPTH[C.depth];
       c.position.set(P.x + rx.x * o, P.y + rx.y * o, P.z + rx.z * o);
       c.projectionMatrix.makePerspective(b.l * near, b.r * near, b.t * near, b.b * near, near, far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); c.updateMatrixWorld();
-      R3.setRenderTarget(E.rt[e]); R3.clear(); R3.render(world, c);
+      R3.setRenderTarget(E.rt[e]); R3.clear(); R3.render(world, c); if (!e) { DG.tris = R3.info.render.triangles; DG.calls = R3.info.render.calls; }
       const rxu = tmpV.set(1, 0, 0).applyQuaternion(H.q); u.position.set(rxu.x * ou, rxu.y * ou, rxu.z * ou);
       u.projectionMatrix.makePerspective(b.l * un, b.r * un, b.t * un, b.b * un, un, 100); u.projectionMatrixInverse.copy(u.projectionMatrix).invert(); u.updateMatrixWorld();
       R3.clearDepth(); R3.render(OV, u);
@@ -1101,7 +1124,7 @@ var VR = (() => {
       if (b.k === 'kick') para(b.t, 38, 600, b.c || COL.sub, b.max || 1);
       else if (b.k === 'title') { para(b.t, b.s || 60, 600, COL.tx, b.max || 4); y += 8; }
       else if (b.k === 'line') para(b.t, b.fit ? (z => { for (meas.font = font(z, b.w); z > b.fit && meas.measureText(b.t).width > iw;) meas.font = font(--z, b.w); return z; })(b.s) : b.s || 42, b.w || 400, b.c || COL.tx, b.max || 3);
-      else if (b.k === 'kv') { meas.font = font(40, 400); const kw = 246; const y1 = y; ops.push(g => { g.font = font(40, 400); g.fillStyle = COL.sub; g.textAlign = 'left'; g.fillText(b.n, PAD, y1 + 40 * .86); }); texts.push(b.n); para(b.t, 40, 600, COL.tx, b.max || 2, PAD + kw, iw - kw); y += 6; }
+      else if (b.k === 'kv') { meas.font = font(40, 400); const kw = 246; const y1 = y; ops.push(g => { g.font = font(40, 400); g.fillStyle = COL.sub; g.textAlign = 'left'; g.fillText(b.n, PAD, y1 + 40 * .86); }); texts.push(b.n); para(b.t, 40, 600, b.c || COL.tx, b.max || 2, PAD + kw, iw - kw); y += 6; }
       else if (b.k === 'gap') y += b.h;
       else if (b.k === 'bar') {                          /* сколько красных, жёлтых и обычных окон — одной полосой и словами */
         const tot = b.v.reduce((a, v) => a + v, 0) || 1, y1 = y + 8, cl = [COL.r[3], COL.r[1], '#dfe4ea'], nm = ['Замечания, проверка', 'Смежные акты', 'Без замечаний'], sh = b.v.filter(Boolean).length > 2 ? ['Замечания', 'Смежные', 'Без замечаний'] : nm;
@@ -1138,6 +1161,12 @@ var VR = (() => {
     return { W, H: Math.round(y + (sp.pad == null ? 28 : sp.pad)), ops, hits, texts };
   }
   /* плоскость с холстом; pitch и yaw — куда повесить, в радианах от «прямо» */
+  /* перерисовать открытую карточку на месте (для живых цифр), не пересоздавая её */
+  function repaint(p, sp) {
+    const L = layout(sp), cv = p.me.material.map.image; if (L.W !== cv.width || L.H !== cv.height) return;
+    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); glass(g, 2, 2, L.W - 4, L.H - 4, 30, 'panel'); L.ops.forEach(f => f(g));
+    p.me.material.map.needsUpdate = true; p.L = L; p.hits = L.hits; p.texts = L.texts;
+  }
   function panel(sp, yaw, pitch, dist) {
     const L = layout(sp), c = document.createElement('canvas'); c.width = L.W; c.height = L.H;
     const g = c.getContext('2d'); g.textBaseline = 'alphabetic';
@@ -1289,11 +1318,13 @@ var VR = (() => {
   function fade(cb, v) { fadeTo = 1; fadeV = v || 3; fadeCb = cb; }
   let FL = null, quick = false;
   function nav(pl) {
+    P.orb = 0;      /* квартал и здание — всегда спереди, как на сайте: обойти можно уже на месте */
     if (pl.k === 'city') CT.goCity(); else if (pl.k === 'dir') CT.goSector(pl.d.id);
     else if (pl.k === 'house') { CT.goBuilding(pl.t.mk); CT.hideLabels(); }
     else if (pl.k === 'in') { CT.goFloor(pl.t.mk, pl.f); CT.G.goalYaw = CT.G.yaw = 0; numbers(); galBg(); }
     CT.setHover(null); CT.setHi(null); orbFix();
-    if (CT.flight && CT.flight.d > .05) CT.flight.d = Math.min(CT.flight.d, FLY_S);      /* перелёт короче, чем на сайте */
+    /* перелёт короче, чем на сайте; если надо развернуться (смотрели сбоку или сзади) — чуть дольше, чтобы поворот был плавным */
+    if (CT.flight && CT.flight.d > .05) { const dy = Math.abs(wrapA(CT.flight.b.yaw - CT.flight.a.yaw)); CT.flight.d = FLY_S + .6 * Math.max(0, dy - .5) / Math.PI; }
   }
   const FLY_S = 1.15;
   /* город не квадратный: сбоку он длиннее. Чтобы с любой стороны он выглядел как при входе,
@@ -1754,7 +1785,23 @@ var VR = (() => {
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
     help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите здание, этаж или тему. Скажите «расскажи», и я расскажу. «Обойди город» — посмотреть с другой стороны.', s: 38, max: 3 }, { k: 'gap', h: 14 },
-      { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('eyes', 'Глаза и свет', () => show({ s: 'eyes' }), { tip: 'Если двоится или мелко. Там же день и ночь' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('exit', 'Выйти из очков', exit, { pri: 1, fr: 1.5 }), bk()] }] }),
+      { k: 'btns', l: [B('tour', 'Обучение', () => show({ s: 'tour', i: 0 })), B('guide', 'Экскурсия', () => show({ s: 'guide', i: 0 }), { tip: 'Шесть остановок с рассказом' })] }, { k: 'btns', l: [B('eyes', 'Глаза и свет', () => show({ s: 'eyes' }), { tip: 'Если двоится или мелко. Там же день и ночь' }), B('cen', 'Выровнять', () => { recenter(); home(); }, { tip: 'Если карточки уехали вбок' })] }, { k: 'btns', l: [B('diag', 'Проверка телефона', () => show({ s: 'diag' }), { tip: 'Кадры, чёткость, датчик — для снимка экрана' }), B('exit', 'Выйти из очков', exit, { pri: 1 })] }, { k: 'btns', l: [bk()] }] }),
+    diag: () => {
+      diagGpu(); const ok = COL.r[0], warn = COL.r[1], bad = COL.r[3], f = Math.round(DG.fps), w = Math.round(DG.w), sens = H.raw ? Math.round(DG.rate) : 0;
+      const side = !H.raw ? 'датчика нет' : H.flat ? 'лежит плашмя' : H.side ? (H.ang > 0 ? 'набок, верх влево' : 'набок, верх вправо') : 'стоит прямо';
+      const mode = N() ? 'приложение' : STANDALONE() ? 'с экрана «Домой»' : IOS ? 'Safari' : /Chrome/.test(UA) ? 'Chrome' : 'браузер', ios = (UA.match(/OS (\d+)_(\d+)/) || []).slice(1).join('.');
+      const rt = E.rt[0] ? `${E.rt[0].width}×${E.rt[0].height}` : '—';
+      return { b: [{ k: 'title', t: 'Проверка телефона', s: 46 }, { k: 'line', t: 'Сделайте снимок экрана и пришлите — по цифрам я подстрою очки под ваш телефон.', s: 32, c: COL.sub, max: 2 }, { k: 'gap', h: 4 },
+        { k: 'kv', n: 'Плавность', t: `${f} кадров/с, худший кадр ${w} мс`, c: f >= 50 ? ok : f >= 30 ? warn : bad, max: 1 },
+        { k: 'kv', n: 'Чёткость', t: `${Math.round(E.rs * 100)}%, ${rt} на глаз`, c: E.rs >= .95 ? ok : warn, max: 1 },
+        { k: 'kv', n: 'Нагрузка', t: `${Math.round(DG.tris / 1000)} тыс. треуг., ${DG.calls} вызовов`, max: 1 },
+        { k: 'kv', n: 'Экран', t: `${innerWidth}×${innerHeight}, ×${(devicePixelRatio || 1).toFixed(1)}, ${screen.width}×${screen.height}`, max: 1 },
+        { k: 'kv', n: 'Видео', t: `${DG.gpu}${DG.gl2 ? '' : ', WebGL1'}, сглаж. ${DG.samples}`, max: 1 },
+        { k: 'kv', n: 'Датчик', t: H.raw ? `${sens} раз/с, ${side}` : 'не отвечает', c: sens >= 30 ? ok : sens ? warn : bad, max: 1 },
+        { k: 'kv', n: 'Открыто', t: `${mode}${ios ? ', iOS ' + ios : ''}${document.fullscreenElement ? ', весь экран' : ''}`, max: 1 },
+        { k: 'kv', n: 'Голос', t: { on: 'слушает', off: 'выключен', nap: 'спит', no: 'нет доступа к микрофону' }[micState()] + (canHear() ? '' : ', распознавания нет'), max: 1 },
+        { k: 'gap', h: 10 }, { k: 'btns', l: [B('dgx', 'Готово', () => back(), { fr: 1 })] }], say: 'Проверка телефона' };
+    },
     menu: () => ({ b: [{ k: 'title', t: 'Меню' }, ...[MENU.slice(0, 2), MENU.slice(2, 4)].map(r => ({ k: 'btns', l: r.map(([t, s]) => B('mm' + s, t, () => menuGo(s))) })), { k: 'btns', l: [B('mmeyes', 'Глаза и свет', () => show({ s: 'eyes' })), bk()] }], say: 'Меню' }),
     tour: s => {
       const v = V.want, S = [
@@ -1939,7 +1986,7 @@ var VR = (() => {
   /* телефон даёт несколько вариантов услышанного — берём тот, в котором больше смысла */
   function best(alts) {
     const ctx = ctxNow(); let top = null;
-    alts.forEach((a, k) => { const i = orbitOf(a) || exactMin(a) || VRVoice.parse(a, ctx); let sc = i.act === 'none' ? (i.maybe && i.maybe.length ? .3 : 0) : i.act === 'find' ? (VRVoice.search(LAW, i.q).length ? 2 : .4) : i.near ? 1.6 : 3; sc -= k * .25; if (!top || sc > top.sc) top = { i, a, sc }; }); return top;
+    alts.forEach((a, k) => { const i = (/провер[а-я]* телефон|диагностик/.test(VRVoice.norm(a)) ? { act: 'diag' } : null) || orbitOf(a) || exactMin(a) || VRVoice.parse(a, ctx); let sc = i.act === 'none' ? (i.maybe && i.maybe.length ? .3 : 0) : i.act === 'find' ? (VRVoice.search(LAW, i.q).length ? 2 : .4) : i.near ? 1.6 : 3; sc -= k * .25; if (!top || sc > top.sc) top = { i, a, sc }; }); return top;
   }
   function heard(alts, fin) {
     const now = performance.now(); alts = alts.filter(Boolean); if (!alts.length) return;
@@ -2017,6 +2064,7 @@ var VR = (() => {
     if (a === 'more') return law != null ? (cur.s === 'more' ? press('pn') : show({ s: 'more', id: law, at: 'fix', fix: 1, p: 0 })) : note('Сначала откройте закон');
     if (a === 'read' || a === 'repeat' || a === 'tell') return V.tell ? null : tell();
     if (a === 'orbit') return orbit(i.k);
+    if (a === 'diag') return show({ s: 'diag' });
     if (a === 'theme') return setDay(i.v === 'flip' ? CT.dark : i.v === 'day');
     if (a === 'floors' || a === 'enter') { const t = i.m ? TMAP[i.m] : place.t || (G.now && G.now.t); if (!t) return note('Посмотрите на здание или назовите его'); return cur.s === 'house' && cur.t === t ? note('Этажи подписаны справа от здания') : openHouse(t); }
     if (a === 'lift') { const t = i.m ? TMAP[i.m] : place.t; if (!t) return note('Сначала подлетите к зданию'); const n = t.subs.length; if (i.top) { const g = i.top < 0 ? -i.top - 1 : n - i.top; return g >= 0 && g < n ? openFloor(t, g) : note(`Здесь этажей: ${n}`); } const f = i.n != null ? (i.n < 0 ? n - 1 : i.n - 1) : place.k === 'in' ? place.f + i.d : 0; if (f < 0) return note('Это первый этаж'); if (f >= n) return note(i.n != null ? `Здесь этажей: ${n}` : 'Это последний этаж'); return openFloor(t, f); }
@@ -2156,11 +2204,20 @@ var VR = (() => {
   }
   /* если телефон не успевает, понижаем чёткость, а не плавность */
   const Q = { n: 0, s: 0 };
-  function perf(dt) { if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0; if (a > .03 && E.rs > .7) { E.rs = Math.max(.7, E.rs - .1); optics(); } }
+  /* держим плавность около 60 кадров: тормозит — чуть снижаем чёткость, запас есть — возвращаем (не чаще раза в 1,5 с) */
+  function perf(dt) {
+    if (api.fixed || clock < 4) return; Q.n++; Q.s += dt; if (Q.n < 90) return; const a = Q.s / Q.n; Q.n = Q.s = 0;
+    if (a > .024 && E.rs > .72) { E.rs = Math.max(.72, +(E.rs - .07).toFixed(2)); optics(); Q.good = 0; }
+    else if (a < .0175 && E.rs < 1) { if (++Q.good >= 3) { E.rs = Math.min(1, +(E.rs + .05).toFixed(2)); optics(); Q.good = 0; } }
+    else Q.good = 0;
+  }
   function frame(dt) {
     if (!on) return; clock += dt; NOW = (performance.now() - T0) / 1000;
+    if (diagFrame(dt) && cur && cur.s === 'diag' && ui.main && !ui.main.dead) repaint(ui.main, { b: SCREENS.diag().b });
     head(dt); pad(); if (!on) return; world(dt); move(dt); uiFrame(dt); gaze(dt); if (!on) return; voiceBeat(); if (!api.skip) render(); perf(dt);
     if (!api.warned && TOUCH && !H.raw && clock > 3 && !api.fixed) { api.warned = 1; caption('Датчик поворота молчит. Ведите пальцем по экрану.', 6); }
+    /* Safari с полосами сдвигает картинку относительно линз — подсказываем один раз */
+    if (!api.bars && IOS && !STANDALONE() && !N() && clock > 4 && Math.min(innerWidth, innerHeight) < Math.min(screen.width, screen.height) - 12) { api.bars = 1; caption('Полосы Safari сдвигают картинку. Откройте город с экрана «Домой» — будет на весь экран.', 7); }
   }
   let last = 0;
   function loop(now) { if (!on) return; const ms = now - last; last = now; if (!api.hold) frame(Math.min(.05, Math.max(0, ms / 1000))); requestAnimationFrame(loop); }
