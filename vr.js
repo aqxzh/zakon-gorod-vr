@@ -18,7 +18,8 @@ var VR = (() => {
   let C = { ...DEF };
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
   if (!C.v7) { C.v7 = 1; C.dwell = 3; C.voice = C.sound = true; C.quiet = false; }      /* взгляд 3 секунды, микрофон включён */
-  if (!C.v11) { C.v11 = 1; C.taught2 = false; }                                          /* новый сайт — обучение один раз заново */
+  if (!C.v11) { C.v11 = 1; C.taught2 = false; }
+  if (!C.v18) { C.v18 = 1; C.fly = false; }      /* переходы — мягкой шторкой, без полётов: полёты в очках неприятны */                                          /* новый сайт — обучение один раз заново */
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
   const DEPTH = [0, .5, 1], DEPTHN = ['нет', 'слабый', 'средний'], NEARD = [2.8, 2.2, 1.75], NEARN = ['дальше', 'обычно', 'ближе'], DWELLS = [2, 2.5, 3, 3.5];
 
@@ -98,7 +99,7 @@ var VR = (() => {
     soften(false); dropUI();
     document.body.classList.remove('vr'); stage.style.cssText = ''; $('vr-note').hidden = true;
     R3.setRenderTarget(null); R3.autoClear = true; R3.setScissorTest(false);
-    CT.setHover(null); CT.setHi(null); CT.G.hot = null;
+    CT.setHover(null); CT.setHi(null); CT.G.hot = null; CT.G.sheets.forEach(s => s.g.scale.setScalar(1));
     CT.pause = false;
     /* сайт остаётся там, где человек был в очках; открытый закон — на своём этаже */
     const S = CT.S0;
@@ -126,7 +127,10 @@ var VR = (() => {
       const W = CT.WINM, gm = W.glass.material;
       keep = { bg: G.bg.visible, gbg: G.scene.background, np: CT.LIFE.nPeople, nc: CT.LIFE.nCars, fs: gm.fragmentShader, halo: W.halo.visible };
       G.bg.visible = false; G.scene.background = new T.Color(); galBg();
-      CT.LIFE.nPeople = Math.min(keep.np, 20); CT.LIFE.nCars = Math.min(keep.nc, 8);      /* меньше мелочи, которая мельтешит, — и телефону легче */
+      /* мелочь, которую в очках не разглядеть, убираем: люди, машины, пар; теней нет — телефону вдвое легче, картинка чётче */
+      keep.hid = []; const hide = o => { if (o && o.isObject3D && o.visible) { o.visible = false; keep.hid.push(o); } else if (o && typeof o === 'object' && !o.isObject3D) Object.values(o).forEach(hide); };
+      [CT.LIFE.mesh, CT.LIFE.pm, CT.LIFE.steam, CT.LIFE.sm].forEach(hide);
+      keep.sh = []; CT.scene.traverse(o => { if (o.isLight && o.castShadow) { o.castShadow = false; keep.sh.push(o); } });
       /* в очках окна не мигают и не светятся: на сайте мерцание и ореол красиво, а в линзах это как пожар и режет глаза.
          Цвет окна (красное, оранжевое, светлое) остаётся — по нему видно состояние закона */
       gm.fragmentShader = gm.fragmentShader.replace('float br=.5+.5*sin(uT*1.7+vP.y*3.9);', 'float br=.35;')
@@ -135,7 +139,8 @@ var VR = (() => {
       gm.needsUpdate = true; W.halo.visible = false;
     } else if (keep) {
       const W = CT.WINM, gm = W.glass.material; gm.fragmentShader = keep.fs; gm.needsUpdate = true; W.halo.visible = keep.halo;
-      G.bg.visible = keep.bg; G.scene.background = keep.gbg; CT.LIFE.nPeople = keep.np; CT.LIFE.nCars = keep.nc; keep = null;
+      keep.hid.forEach(o => { o.visible = true; }); keep.sh.forEach(o => { o.castShadow = true; }); R3.shadowMap.needsUpdate = true;
+      G.bg.visible = keep.bg; G.scene.background = keep.gbg; keep = null;
     }
   }
   const galBg = () => { if (CT.G.scene.background && CT.G.scene.background.isColor) CT.G.scene.background.set(CT.dark ? '#262b34' : '#cfd3da'); };
@@ -301,6 +306,21 @@ var VR = (() => {
     if (max && out.length > max) { out.length = max; let l = out[max - 1]; while (l && meas.measureText(l + '…').width > width) l = l.replace(/\s*\S$/, ''); out[max - 1] = l + '…'; }
     return out;
   }
+  /* стекло: полупрозрачная заливка, мягкий блик сверху и тонкая светлая рамка */
+  const GLS = {                                           /* непрозрачно: прозрачные только метки «Сюда» на земле */
+    panel: { f: '#1c232c', hi: 'rgba(255,255,255,.06)', b: '#3a4552' },
+    btn: { f: '#2a333e', hi: 'rgba(255,255,255,.08)', b: '#4a5665' },
+    pri: { f: '#3a5677', hi: 'rgba(255,255,255,.10)', b: '#7f9fc2' },
+    on: { f: '#47678c', hi: 'rgba(255,255,255,.12)', b: '#e3eefa', lw: 4 },
+    off: { f: '#222931', hi: 'rgba(255,255,255,0)', b: '#2c343e' },
+    soft: { f: '#252d37', hi: 'rgba(255,255,255,0)', b: '#333d49' },
+    cap: { f: '#2c4562', hi: 'rgba(255,255,255,.08)', b: '#6f8fb3' },
+  };
+  function glass(g, x, y, w, h, r, k) {
+    const K = GLS[k || 'btn']; rr(g, x, y, w, h, r); g.fillStyle = K.f; g.fill();
+    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, K.hi); gr.addColorStop(.55, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fill();
+    g.lineWidth = K.lw || 2.5; g.strokeStyle = K.b; g.stroke();
+  }
   function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   /* описание панели → раскладка → холст */
   function layout(sp) {
@@ -309,9 +329,8 @@ var VR = (() => {
     const btn = (b, x, yy, w, h, s) => {
       let size = s || 42; const fits = z => { meas.font = font(z, 600); return meas.measureText(b.t).width <= w - (s && s < 37 ? 14 : 24); }; if (!b.two) while (size > (s && s < 37 ? 32 : 35) && !fits(size)) size--; const ls = wrapT(b.t, size, 600, w - (s && s < 37 ? 14 : 24), b.two || !fits(size) ? 2 : 1), lh = size * 1.14;
       ops.push(g => {
-        rr(g, x + 1.5, yy + 1.5, w - 3, h - 3, 10); g.fillStyle = b.off ? COL.off : b.on || b.pri ? COL.pri : COL.btn; g.fill();
-        if (!b.off) { g.lineWidth = b.on ? 4 : 2.5; g.strokeStyle = b.on ? COL.on : b.pri ? COL.priB : COL.btnB; g.stroke(); }
-        g.font = font(size, 600); g.textAlign = 'center'; g.fillStyle = b.off ? COL.offT : COL.btnT;
+        glass(g, x + 2, yy + 2, w - 4, h - 4, Math.min(24, h / 2 - 2), b.off ? 'off' : b.on ? 'on' : b.pri ? 'pri' : 'btn');
+        g.font = font(size, 600); g.textAlign = 'center'; g.fillStyle = b.off ? '#69737f' : COL.btnT;
         ls.forEach((l, i) => g.fillText(l, x + w / 2, yy + h / 2 + (i - (ls.length - 1) / 2) * lh + size * .35));
       });
       texts.push(ls.join(' ')); if (!b.off) hits.push({ x, y: yy, w, h, b });
@@ -332,13 +351,13 @@ var VR = (() => {
       } else if (b.k === 'hint') { y += 4; ops.push((y0 => g => { g.fillStyle = COL.r[0]; g.beginPath(); g.arc(PAD + 8, y0 + 22, 7, 0, 6.2832); g.fill(); })(y)); para(b.t, 36, 400, COL.sub, 2, PAD + 28, iw - 28); }
       else if (b.k === 'prob') {
         const y1 = y, ls = wrapT(b.t, 44, 600, iw - 56, 2), l2 = b.s ? wrapT(b.s, 40, 400, iw - 56, b.max || 3) : [], hh = 26 + 46 + ls.length * 56 + l2.length * 50 + 20;
-        ops.push(g => { rr(g, PAD - 10, y1, iw + 20, hh, 10); g.fillStyle = COL.soft; g.fill(); g.fillStyle = b.c; g.fillRect(PAD - 10, y1 + 18, 9, hh - 36);
+        ops.push(g => { glass(g, PAD - 10, y1, iw + 20, hh, 18, 'soft'); g.fillStyle = b.c; g.fillRect(PAD - 10, y1 + 18, 9, hh - 36);
           let yy = y1 + 26 + 32; g.textAlign = 'left'; g.font = font(38, 600); g.fillStyle = b.c; g.fillText(b.h, PAD + 24, yy); yy += 54;
           g.font = font(44, 600); g.fillStyle = COL.tx; ls.forEach(l => { g.fillText(l, PAD + 24, yy); yy += 56; }); g.font = font(40, 400); g.fillStyle = '#dfe4ea'; l2.forEach(l => { g.fillText(l, PAD + 24, yy - 4); yy += 50; }); });
         texts.push(b.h, ls.join(' '), l2.join(' ')); y += hh;
       } else if (b.k === 'row') {
         const two = !b.one, rw = iw - (b.r == null ? 30 : 78); let fs = 42; if (!two) for (meas.font = font(fs, 600); fs > 35 && meas.measureText(b.t).width > rw;) meas.font = font(--fs, 600); const ls = wrapT(b.t, fs, 600, rw, two ? 2 : 1), h = two ? 122 : 92, y1 = y, rk = b.r;
-        ops.push(g => { rr(g, PAD - 8.5, y1 + 1.5, iw + 17, h - 3, 10); g.fillStyle = COL.btn; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.btnB; g.stroke();
+        ops.push(g => { glass(g, PAD - 8, y1 + 2, iw + 16, h - 4, 20, 'btn');
           const tx0 = rk == null ? PAD + 18 : PAD + 62; if (rk != null) { const cx = PAD + 24, cy = y1 + h / 2; g.beginPath(); g.arc(cx, cy, rk >= 2 ? 20 : 11, 0, 6.2832); g.fillStyle = COL.r[rk]; g.fill(); if (rk >= 2) { g.fillStyle = COL.bg; g.font = font(32, 700); g.textAlign = 'center'; g.fillText('!', cx, cy + 11); } }
           g.font = font(fs, 600); g.fillStyle = COL.btnT; g.textAlign = 'left'; ls.forEach((l, i) => g.fillText(l, tx0, y1 + h / 2 + (i - (ls.length - 1) / 2) * 50 + 15)); });
         texts.push(ls.join(' ')); hits.push({ x: PAD - 10, y: y1, w: iw + 20, h, b }); y += h + 12;
@@ -347,7 +366,7 @@ var VR = (() => {
         b.l.forEach((q, i) => { const w = sm ? wt[i] + (av - tot) / n : av * wt[i] / tot;   /* в узкой панели место делим по длине слов */ btn(q, x, y, w, h, b.s); x += w + gp; }); y += h + 14;
       } else if (b.k === 'chips') {                       /* статус и состояние — как цветные метки на карточке сайта */
         const y1 = y, hh = 60; let x = PAD; meas.font = font(34, 600); const its = b.l.map(c => { const w = meas.measureText(c.t).width + (c.dot ? 74 : 44), o = { ...c, x, w }; x += w + 14; return o; });
-        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, 6); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
+        ops.push(g => { its.forEach(c => { rr(g, c.x, y1, c.w, hh, hh / 2); g.fillStyle = '#252d37'; g.fill(); g.lineWidth = 3; g.strokeStyle = c.c; g.stroke(); let tx = c.x + 22; if (c.dot) { g.fillStyle = c.c; g.fillRect(c.x + 22, y1 + hh / 2 - 9, 18, 18); tx += 30; } g.font = font(34, 600); g.fillStyle = COL.tx; g.textAlign = 'left'; g.fillText(c.t, tx, y1 + hh / 2 + 12); }); });
         its.forEach(c => texts.push(c.t)); y += hh + 10;
       } else if (b.k === 'set') {
         const h = 92, y1 = y, sq = 104;
@@ -361,7 +380,7 @@ var VR = (() => {
   function panel(sp, yaw, pitch, dist) {
     const L = layout(sp), c = document.createElement('canvas'); c.width = L.W; c.height = L.H;
     const g = c.getContext('2d'); g.textBaseline = 'alphabetic';
-    if (!sp.clear) { rr(g, 2, 2, L.W - 4, L.H - 4, 14); g.fillStyle = sp.bg || COL.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = sp.bd || COL.bd; g.stroke(); }
+    if (!sp.clear) glass(g, 2, 2, L.W - 4, L.H - 4, 30, sp.glass || 'panel');
     L.ops.forEach(f => f(g));
     const tx = new T.CanvasTexture(c); tx.anisotropy = Math.min(8, R3.capabilities.getMaxAnisotropy()); tx.colorSpace = T.SRGBColorSpace;
     const w = L.W * M_PX, h = L.H * M_PX, me = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
@@ -399,16 +418,16 @@ var VR = (() => {
     const W = 1080, cw = 210, gp = 14, mw = 126, x0 = (W - cw * 4 - gp * 3 - 30 - mw) / 2, ops = [], hits = [], texts = [], mic = micState(), to = backTo();
     /* «Назад» — всегда на одном месте и говорит, куда вернёт */
     if (to) { meas.font = font(44, 600); const t = '‹ Назад: ' + to, w = Math.min(W - 20, Math.max(560, meas.measureText(t).width + 110)), x = (W - w) / 2; hits.push({ x, y: 2, w, h: 80, b: { id: 'back', t: 'Назад', go: back } }); texts.push(t);
-      ops.push(g => { rr(g, x + 1.5, 3.5, w - 3, 77, 10); g.fillStyle = COL.pri; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.priB; g.stroke(); g.font = font(44, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, W / 2, 57); }); }
+      ops.push(g => { glass(g, x + 2, 4, w - 4, 76, 38, 'pri'); g.font = font(44, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, W / 2, 57); }); }
     /* меню — одна тёмная полоса, как шапка сайта; кнопки в ней как кнопки сайта */
-    ops.push(g => { rr(g, x0 - 12, 88, cw * 4 + gp * 3 + 30 + mw + 24, 136, 14); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.bd; g.stroke(); });
+    ops.push(g => glass(g, x0 - 12, 88, cw * 4 + gp * 3 + 30 + mw + 24, 136, 34, 'panel'));
     MENU.forEach(([t, s], i) => { const x = x0 + i * (cw + gp); hits.push({ x, y: 96, w: cw, h: 126, b: { id: 'm:' + s, t, tip: MTIP[s], go: () => menuGo(s) } }); texts.push(t);
-      ops.push(g => { rr(g, x + 1.5, 97.5, cw - 3, 123, 10); g.fillStyle = COL.btn; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.btnB; g.stroke(); g.save(); g.translate(x + cw / 2, 135); g.scale(.92, .92); g.strokeStyle = g.fillStyle = COL.btnT; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round'; ICON[t](g); g.restore(); g.font = font(40, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, x + cw / 2, 207); }); });
+      ops.push(g => { glass(g, x + 2, 98, cw - 4, 122, 26, 'btn'); g.save(); g.translate(x + cw / 2, 135); g.scale(.92, .92); g.strokeStyle = g.fillStyle = COL.btnT; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round'; ICON[t](g); g.restore(); g.font = font(40, 600); g.textAlign = 'center'; g.fillStyle = COL.btnT; g.fillText(t, x + cw / 2, 207); }); });
     /* микрофон справа: горит — город слушает и отвечает, перечёркнут — молчит и не слушает */
     const mx = x0 + cw * 4 + gp * 3 + 30; hits.push({ x: mx, y: 96, w: mw, h: 126, b: { id: 'voice', t: 'Микрофон', go: voiceToggle, get tip() { return V.tell ? 'Замолчать' : { on: 'Выключить голос', off: 'Включить голос', nap: 'Разбудить микрофон', no: 'Разрешите микрофон в телефоне' }[micState()]; } } });
-    ops.push(g => { const on1 = mic === 'on', c = on1 ? '#ffffff' : COL.offT; rr(g, mx + 1.5, 97.5, mw - 3, 123, 10); g.fillStyle = on1 ? COL.pri : COL.btn; g.fill(); g.lineWidth = on1 ? 3 : 2.5; g.strokeStyle = on1 ? COL.on : COL.btnB; g.stroke();
+    ops.push(g => { const on1 = mic === 'on', c = on1 ? '#ffffff' : 'rgba(255,255,255,.6)'; glass(g, mx + 2, 98, mw - 4, 122, 26, on1 ? 'pri' : 'btn');
       g.save(); g.translate(mx + mw / 2, 157); g.strokeStyle = g.fillStyle = c; g.lineWidth = 6; g.lineCap = 'round'; rr(g, -12, -38, 24, 46, 12); g.fill(); g.beginPath(); g.arc(0, -6, 23, .12, Math.PI - .12); g.stroke(); g.beginPath(); g.moveTo(0, 18); g.lineTo(0, 33); g.moveTo(-14, 35); g.lineTo(14, 35); g.stroke();
-      if (mic === 'off' || mic === 'no') { g.strokeStyle = COL.btn; g.lineWidth = 15; g.beginPath(); g.moveTo(-32, -34); g.lineTo(32, 36); g.stroke(); g.strokeStyle = COL.r[3]; g.lineWidth = 7; g.beginPath(); g.moveTo(-32, -34); g.lineTo(32, 36); g.stroke(); } g.restore(); });
+      if (mic === 'off' || mic === 'no') { g.strokeStyle = 'rgba(20,26,34,.9)'; g.lineWidth = 15; g.beginPath(); g.moveTo(-32, -34); g.lineTo(32, 36); g.stroke(); g.strokeStyle = COL.r[3]; g.lineWidth = 7; g.beginPath(); g.moveTo(-32, -34); g.lineTo(32, 36); g.stroke(); } g.restore(); });
     return { W, H: 226, ops, hits, texts };
   }
   /* on — слушает, nap — заснул от тишины (Android), no — нет разрешения, off — выключен человеком */
@@ -432,7 +451,7 @@ var VR = (() => {
   function caption(t, sec, dim) {
     if (cap.p) { cap.p.dead = true; ui.dying.push(cap.p); cap.p = null; } cap.t = t || ''; if (!t) return;
     meas.font = font(40, 600); const w = Math.min(PW, Math.max(420, meas.measureText(t).width + 100));
-    cap.p = panel({ w, pad: 20, order: 1012, bg: dim ? COL.bg : COL.pri, bd: dim ? COL.bd : COL.priB, b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -21.5 * D2R, 2.15); cap.left = sec || 3.5;
+    cap.p = panel({ w, pad: 20, order: 1012, glass: dim ? 'panel' : 'cap', b: [{ k: 'line', t, s: 40, w: 600, c: dim ? COL.sub : COL.tx, max: 2 }] }, ui.main ? ui.main.yaw : H.yaw, -21.5 * D2R, 2.15); cap.left = sec || 3.5;
     /* без карточки подпись висит над городом, где пусто, а не поверх зданий */
     if (!ui.main || ui.main.low) { const p = cap.p, top = ui.main ? Math.atan(Math.tan(ui.main.pitch) + ui.main.h / 2 / ui.main.d) : 7 * D2R; p.pitch = Math.atan(Math.tan(top + 2 * D2R) + p.h / 2 / p.d); put(p); }
   }
@@ -454,14 +473,14 @@ var VR = (() => {
     ui.dim = new T.Mesh(new T.PlaneGeometry(8, 8), flatMat({ color: 0x05090e, opacity: 1 })); ui.dim.position.z = -1; ui.dim.renderOrder = 1000; ui.dim.frustumCulled = false; ui.h.add(ui.dim);
     /* в полёте края поля зрения темнеют — так меньше укачивает */
     ui.vig = new T.Mesh(new T.PlaneGeometry(3.2, 3.2), flatMat({ map: texDot((g, n) => { const a = g.createRadialGradient(n / 2, n / 2, n * .12, n / 2, n / 2, n * .4); a.addColorStop(0, 'rgba(4,8,12,0)'); a.addColorStop(1, 'rgba(4,8,12,1)'); g.fillStyle = a; g.fillRect(0, 0, n, n); }, 256), opacity: 0 })); ui.vig.position.z = -1; ui.vig.renderOrder = 1001; ui.vig.frustumCulled = false; ui.vig.visible = false; ui.h.add(ui.vig);
-    ui.hov = new T.Mesh(new T.PlaneGeometry(1, 1), flatMat({ color: 0xffffff, opacity: .14 })); ui.hov.renderOrder = 1011; ui.hov.visible = false; ui.hov.frustumCulled = false; ui.g.add(ui.hov);
+    ui.hov = new T.Mesh(new T.PlaneGeometry(1, 1), flatMat({ color: 0xffffff, opacity: 1 })); ui.hov.renderOrder = 1011; ui.hov.visible = false; ui.hov.frustumCulled = false; ui.g.add(ui.hov);
     /* точка взгляда и кружок внизу */
     const c = ui.ret = new T.Group(); ui.h.add(c); const u = D2R;
     const back = new T.Mesh(new T.CircleGeometry(.55 * u, 24), flatMat({ color: 0x1e252e, opacity: .8 })), dot = new T.Mesh(new T.CircleGeometry(.32 * u, 24), flatMat({ color: 0xf1f3f5 }));
     back.renderOrder = 1020; dot.renderOrder = 1021; c.add(back, dot);
     ui.r0 = ring(.95 * u, 1.5 * u, 0x1e252e, .75); ui.r0.renderOrder = 1020; ui.r1 = ring(1.05 * u, 1.4 * u, 0x8fb0d3, 1); ui.r1.renderOrder = 1021; c.add(ui.r0, ui.r1);
     ui.low = new T.Group(); ui.low.position.y = -Math.tan(14 * u); c.add(ui.low);
-    const lb = new T.Mesh(new T.CircleGeometry(2.25 * u, 48), flatMat({ color: 0x1e252e, opacity: .9 })), lt = ring(1.45 * u, 1.95 * u, 0x3a4552, 1); ui.r2 = ring(1.45 * u, 1.95 * u, 0x8fb0d3, 1);
+    const lb = new T.Mesh(new T.CircleGeometry(2.25 * u, 48), flatMat({ color: 0x141a22, opacity: .72 })), lt = ring(1.45 * u, 1.95 * u, 0xffffff, .25); ui.r2 = ring(1.45 * u, 1.95 * u, 0x8fb0d3, 1);
     lb.renderOrder = 1022; lt.renderOrder = 1023; ui.r2.renderOrder = 1024; ui.low.add(lb, lt, ui.r2);
     const lc = document.createElement('canvas'); lc.width = 880; lc.height = 186; ui.lc = lc; const lx = new T.CanvasTexture(lc); lx.colorSpace = T.SRGBColorSpace;
     ui.lab = new T.Mesh(new T.PlaneGeometry(880 / 22 * u, 186 / 22 * u), flatMat({ map: lx })); ui.lab.position.y = -6.7 * u; ui.lab.renderOrder = 1023; ui.low.add(ui.lab);
@@ -527,7 +546,7 @@ var VR = (() => {
     const v = CT.view, to = { tx: v.tx, ty: v.ty, tz: v.tz, pitch: v.pitch, dist: v.dist, yaw: v.yaw + k * Q4 };
     P.orb += k * Q4; P.turn = 0; pillsOff(); ui.box.visible = false;
     const what = place.k === 'city' ? 'Город' : place.k === 'dir' ? 'Квартал' : 'Здание', msg = `${what}: сторона ${sideN()} из 4`;
-    if (!C.fly || quick) { fade(() => { CT.fly(to, 1); settle(); arrive(); caption(msg, 2.5); }, 4); return; }
+    if (!C.fly || quick) { fade(() => { CT.fly(to, 1); settle(); arrive(); caption(msg, 2.5); }, 2.4); return; }
     /* по дуге вокруг середины, как будто обходишь макет на столе; край поля зрения притушен, чтобы не укачивало */
     CT.fly(to, Math.abs(k) > 1 ? 1900 : 1400); FL = { pl: place, t: 0, orbit: 1 }; caption(msg, 2.2);
   }
@@ -535,24 +554,25 @@ var VR = (() => {
      Метка стоит там, куда вы попадёте: справа, слева и на дальней стороне. Видна сквозь здания, не мигает. */
   let PADS = [];
   function padTex(k) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 300; const g = c.getContext('2d');
-    rr(g, 18, 8, 220, 196, 16); g.fillStyle = '#1e252e'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#8fb0d3'; g.stroke();
-    /* стрелка: влево, вправо или разворот */
-    g.save(); g.translate(128, 84); g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 14; g.lineCap = 'round'; g.lineJoin = 'round';
-    if (k === 2) { g.beginPath(); g.arc(0, 4, 34, Math.PI * .95, Math.PI * 2.25, false); g.stroke(); g.beginPath(); g.moveTo(-50, -2); g.lineTo(-34, 26); g.lineTo(-12, 2); g.closePath(); g.fill(); }
-    else { const s = k; g.beginPath(); g.moveTo(-40 * s, 0); g.lineTo(40 * s, 0); g.stroke(); g.beginPath(); g.moveTo(52 * s, 0); g.lineTo(18 * s, -30); g.lineTo(18 * s, 30); g.closePath(); g.fill(); }
-    g.restore(); g.font = font(44, 700); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.fillText('Сюда', 128, 176);
-    /* ножка к земле */
-    g.beginPath(); g.moveTo(108, 204); g.lineTo(128, 236); g.lineTo(148, 204); g.closePath(); g.fillStyle = '#8fb0d3'; g.fill();
+    /* стеклянный кружок со стрелкой и подпись «Сюда» */
+    const c = document.createElement('canvas'); c.width = 256; c.height = 300; const g = c.getContext('2d'), cx = 128, cy = 112, R = 88;
+    g.beginPath(); g.arc(cx, cy, R, 0, 6.2832); g.fillStyle = 'rgba(20,26,34,.62)'; g.fill();
+    const gr = g.createLinearGradient(0, cy - R, 0, cy + R); gr.addColorStop(0, 'rgba(255,255,255,.34)'); gr.addColorStop(.5, 'rgba(255,255,255,.08)'); gr.addColorStop(1, 'rgba(255,255,255,.14)'); g.fillStyle = gr; g.fill();
+    g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,.85)'; g.stroke();
+    g.save(); g.translate(cx, cy); g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 13; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (k === 2) { g.beginPath(); g.arc(0, 6, 32, Math.PI * .95, Math.PI * 2.25, false); g.stroke(); g.beginPath(); g.moveTo(-48, 0); g.lineTo(-32, 28); g.lineTo(-10, 4); g.closePath(); g.fill(); }
+    else { const s = k; g.beginPath(); g.moveTo(-36 * s, 0); g.lineTo(34 * s, 0); g.stroke(); g.beginPath(); g.moveTo(48 * s, 0); g.lineTo(16 * s, -28); g.lineTo(16 * s, 28); g.closePath(); g.fill(); }
+    g.restore();
+    g.font = font(46, 700); g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 10; g.fillStyle = '#ffffff'; g.fillText('Сюда', cx, 268);
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
   }
   function padsOn() {
     PADS = [-1, 1, 2].map(k => {
       const g = new T.Group(), m = o => new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, ...o });
-      const disc = new T.Mesh(new T.CircleGeometry(1, 48), m({ color: 0x2f4a68, opacity: .85 })), rim = new T.Mesh(new T.RingGeometry(1, 1.2, 48), m({ color: 0x8fb0d3, opacity: .95 }));
+      const disc = new T.Mesh(new T.CircleGeometry(1, 48), m({ color: 0xffffff, opacity: .16 })), rim = new T.Mesh(new T.RingGeometry(1, 1.12, 48), m({ color: 0xffffff, opacity: .7 }));
       disc.rotation.x = rim.rotation.x = -Math.PI / 2; rim.position.y = .02; disc.renderOrder = rim.renderOrder = 994;
-      const sp = new T.Sprite(new T.SpriteMaterial({ map: padTex(k), depthTest: false, depthWrite: false, fog: false, toneMapped: false, transparent: true })); sp.center.set(.5, .2); sp.renderOrder = 996; sp.scale.set(2.6, 3.05, 1); sp.position.y = .4;
-      g.add(disc, rim, sp); g.k = k; g.sp = sp; g.disc = disc; g.a = 0; g.visible = false; ui.w.add(g); return g;
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: padTex(k), depthTest: false, depthWrite: false, fog: false, toneMapped: false, transparent: true })); sp.center.set(.5, .12); sp.renderOrder = 996; sp.scale.set(2.6, 3.05, 1); sp.position.y = .5;
+      g.add(disc, rim, sp); g.k = k; g.sp = sp; g.disc = disc; g.rim = rim; g.a = 0; g.z = 1; g.visible = false; ui.w.add(g); return g;
     });
   }
   /* насколько далеко от середины ставить метки */
@@ -569,16 +589,18 @@ var VR = (() => {
       /* дальняя — за серединой; боковые — на земле слева и справа впереди, чуть повернуть голову */
       if (g.k === 2) { const yw = v.yaw + Math.PI; g.position.set(v.tx + R * Math.sin(yw), .35, v.tz + R * Math.cos(yw)); }
       else { const a = P.base - g.k * 37 * D2R, r = dh * (place.k === 'house' ? .62 : .78);      /* у здания — ближе, под подписями этажей */ g.position.set(P.x - Math.sin(a) * r, .35, P.z - Math.cos(a) * r); }
-      const s = Math.hypot(g.position.x - P.x, g.position.y - P.y, g.position.z - P.z) * Math.tan(3.2 * D2R), hot = G.now && G.now.pad === g.k, z = hot ? 1.18 : 1;
-      g.scale.setScalar(s); g.sp.scale.set(2.6 * z, 3.05 * z, 1);
-      g.disc.material.opacity = .78 * g.a; g.sp.material.opacity = g.a; g.children[1].material.opacity = .95 * g.a;
+      /* в покое метка небольшая; под взглядом плавно вырастает */
+      const s = Math.hypot(g.position.x - P.x, g.position.y - P.y, g.position.z - P.z) * Math.tan(2.2 * D2R), hot = G.now && G.now.pad === g.k;
+      g.z += ((hot ? 1.7 : 1) - g.z) * Math.min(1, dt * 9);
+      g.scale.setScalar(s); g.sp.scale.set(2.6 * g.z, 3.05 * g.z, 1); g.disc.scale.setScalar(.8 + .25 * g.z); g.rim.scale.setScalar(.8 + .25 * g.z);
+      g.disc.material.opacity = (.12 + .1 * (g.z - 1)) * g.a; g.sp.material.opacity = (.86 + .14 * (g.z - 1) / .7) * g.a; g.rim.material.opacity = .7 * g.a;
     }
   }
   /* взгляд на метку: и на табличку, и на кружок на земле */
   function padLook(gd) {
     if (!orbOk()) return null; let best = null;
     for (const g of PADS) {
-      if (g.a < .6) continue; const s = g.scale.x, top = tmpV.set(g.position.x, g.position.y + s * (.4 + 3.05 * .3), g.position.z);
+      if (g.a < .6) continue; const s = g.scale.x * Math.max(g.z, 1.45), top = tmpV.set(g.position.x, g.position.y + g.scale.x * (.5 + 3.05 * g.z * .38), g.position.z);      /* ловится легко, даже пока метка маленькая */
       for (const [pt, rad] of [[top, 1.9], [g.position, 1.5]]) { const d = pt.clone().sub(new T.Vector3(P.x, P.y, P.z)), dist = d.length(), a = d.normalize().angleTo(gd), lim = Math.atan(s * rad / dist);
         if (a < lim && (!best || a < best.a)) best = { a, g, dist }; }
     }
@@ -598,12 +620,12 @@ var VR = (() => {
     const go = () => { P.turn = 0; P.zoom = 1; nav(pl); if (q || pl.k === 'in') settle(); arrive(); };
     if (now) { go(); return; }
     if (pl.k === 'in') {
-      if (was && was.k === 'in' && was.t === pl.t) return fade(go, 4);                 /* соседний этаж того же здания */
+      if (was && was.k === 'in' && was.t === pl.t) return fade(go, 2.4);                 /* соседний этаж того же здания */
       /* в этаж — подлетаем к нему так же, как потом улетим обратно, и шторка открывает галерею */
       if (!q && !CT.G.on && CT.S0.level === 'building' && CT.S0.b && CT.S0.b.min.id === pl.t.mk) { P.turn = 0; P.zoom = 1; CT.fly(floorView(pl.t, pl.f), 1500); FL = { pl, t: 0, then: () => fade(go, 4) }; return; }
-      return fade(go, 3);
+      return fade(go, 2.4);
     }
-    if (CT.G.on || q) return fade(() => { P.turn = 0; P.zoom = 1; nav(pl); if (q) { settle(); arrive(); } else FL = { pl, t: 0 }; }, 4);
+    if (CT.G.on || q) return fade(() => { P.turn = 0; P.zoom = 1; nav(pl); if (q) { settle(); arrive(); } else FL = { pl, t: 0 }; }, 2.4);
     P.turn = 0; P.zoom = 1; nav(pl); FL = { pl, t: 0 };
   }
   /* прилетели: подписи этажей у здания, номера листов, плашка с названием */
@@ -1047,6 +1069,7 @@ var VR = (() => {
     const f = t && t.f != null && place && place.k === 'house' && CT.S0.b ? t.f : null; ui.box.visible = f != null;
     if (f != null) { const b = CT.S0.b, B = b.floors[f].box, dy = b.fy(f), c = new T.Vector3((B[0] + B[3]) / 2, (B[1] + B[4]) / 2 + dy, (B[2] + B[5]) / 2); b.g.localToWorld(c); ui.box.position.copy(c); b.g.getWorldQuaternion(ui.box.quaternion); ui.box.scale.set(B[3] - B[0] + .5, B[4] - B[1] + .3, B[5] - B[2] + .5); }
   }
+  const smoothK = k => 1 - (1 - k) * (1 - k);
   function gaze(dt) {
     const t = look(); G.now = t;
     /* Прилетели — сначала можно спокойно оглядеться. То, на что взгляд упал сам, не открывается, пока его не отвели и не посмотрели снова */
@@ -1054,7 +1077,11 @@ var VR = (() => {
     const far = t.key && !t.p; if (G.calm > 0) { G.calm -= dt; if (far) G.off = t.key; } else if (G.off) { if (t.key === G.off) { G.offOut = 0; if ((G.offT = (G.offT || 0) + dt) > 4.5 && !G.offSaid) { G.offSaid = 1; caption('Чтобы открыть, отведите взгляд и посмотрите снова', 3.5); } } else if ((G.offOut = (G.offOut || 0) + dt) > .3) { G.off = null; G.offT = 0; } }
     const rest = far && (G.calm > 0 || t.key === G.off);
     hilite(t);
-    ui.hov.visible = !!t.hit; if (t.hit) { const p = t.p, r = t.hit; ui.hov.scale.set(r.w * M_PX, r.h * M_PX, 1); ui.hov.position.set((r.x + r.w / 2) * M_PX - p.w / 2, p.h / 2 - (r.y + r.h / 2) * M_PX, .002).applyEuler(p.me.rotation).add(p.me.position); ui.hov.rotation.copy(p.me.rotation); }
+    /* кнопка под взглядом чуть подаётся вперёд и увеличивается: поверх неё — её же увеличенная копия */
+    if (t.hit && (t.hit !== ui.hovHit)) { ui.hovHit = t.hit; ui.hovK = 0; const p = t.p, r = t.hit, W = p.me.material.map.image.width, Hh = p.me.material.map.image.height, u0 = r.x / W, u1 = (r.x + r.w) / W, v0 = 1 - (r.y + r.h) / Hh, v1 = 1 - r.y / Hh, uv = ui.hov.geometry.attributes.uv;
+      uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0); uv.needsUpdate = true; ui.hov.material.map = p.me.material.map; ui.hov.material.needsUpdate = true; }
+    if (!t.hit) ui.hovHit = null; ui.hovK = Math.min(1, (ui.hovK || 0) + dt * 7); const hk = 1 + .1 * smoothK(ui.hovK);
+    ui.hov.visible = !!t.hit; if (t.hit) { const p = t.p, r = t.hit; ui.hov.material.opacity = p.me.material.opacity; ui.hov.scale.set(r.w * M_PX * hk, r.h * M_PX * hk, 1); ui.hov.position.set((r.x + r.w / 2) * M_PX - p.w / 2, p.h / 2 - (r.y + r.h / 2) * M_PX, .008).applyEuler(p.me.rotation).add(p.me.position); ui.hov.rotation.copy(p.me.rotation); }
     /* точка взгляда висит на той же глубине, что и предмет, — иначе она двоится */
     const s = eyeSep() / .064, want = t.d ? t.d * .98 : clamp((t.wd || 600) / s, 2.4, 60); ui.retD += (want - ui.retD) * Math.min(1, dt * 9);
     ui.ret.position.z = -ui.retD; ui.ret.scale.setScalar(ui.retD);
@@ -1076,7 +1103,7 @@ var VR = (() => {
   function label(t, sub, subc) {
     const g = ui.lc.getContext('2d'), W = 880; g.clearRect(0, 0, W, 186); ui.lab.visible = !!t; if (!t) return;
     const ls = wrapT(t, 40, 600, W - 70, 2); g.font = font(40, 600); let w = Math.max(...ls.map(l => g.measureText(l).width)); if (sub) { g.font = font(36, 600); w = Math.min(W - 6, Math.max(w, g.measureText(sub).width)); } w += 56; w = Math.min(w, W - 4); const h = ls.length * 50 + 24 + (sub ? 46 : 0);
-    rr(g, (W - w) / 2, 2, w, h, 12); g.fillStyle = COL.bg; g.fill(); g.lineWidth = 2.5; g.strokeStyle = COL.bd; g.stroke(); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
+    glass(g, (W - w) / 2 + 2, 4, w - 4, h - 4, 26, 'panel'); g.textAlign = 'center'; g.font = font(40, 600); g.fillStyle = COL.tx; ls.forEach((l, i) => g.fillText(l, W / 2, 50 + i * 50)); if (sub) { g.font = font(36, 600); g.fillStyle = subc || COL.sub; g.fillText(sub, W / 2, 50 + ls.length * 50 - 4, W - 70); } ui.lab.material.map.needsUpdate = true;
   }
   function tapNow() { if (FL) return skipFlight(); if (ui.lifting) return; const t = G.now; if (t && t.key) { G.t = t; fire(); } else if (V.st === 'sleep') voiceWake(); }
   /* ═══ голос ═══
@@ -1324,7 +1351,7 @@ var VR = (() => {
     if (!FL && !ui.lifting && worldFade < .1 && clock > 2.6 && (!ui.main || ui.main.a > .6)) { if (V.wantTell) { if (!V.tell) tell(); } else if (V.hello) { const g = V.hello; V.hello = null; if (cur.s === 'city') caption(g, 6); say(g); } }
     /* переход: город мягко гаснет и загорается уже на новом месте; карточка при этом не дёргается */
     if (worldFade !== fadeTo) { worldFade = fadeTo ? Math.min(1, worldFade + dt * fadeV) : Math.max(0, worldFade - dt * fadeV * .75); if (worldFade >= 1 && fadeTo) { const cb = fadeCb; fadeCb = null; if (cb) cb(); fadeTo = 0; } }
-    const want = Math.max(ui.modal && !FL && !ui.lifting ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade, ui.dimA); ui.dim.visible = ui.dim.material.opacity > .01;
+    const want = Math.max(ui.modal && !FL && !ui.lifting ? .62 : 0, worldFade); ui.dimA = (ui.dimA == null ? want : ui.dimA) + (want - (ui.dimA == null ? want : ui.dimA)) * Math.min(1, dt * 6); ui.dim.material.opacity = Math.max(worldFade * worldFade * (3 - 2 * worldFade), ui.dimA);      /* шторка с плавным началом и концом */ ui.dim.visible = ui.dim.material.opacity > .01;
     /* в полёте карточки нет; плашка бледнеет, пока смотрят на здание или лист, и не мешает подписи */
     const faint = G.now && !G.now.p && !G.now.mute && G.now.label && (G.pr || 0) > 0;
     for (const p of [ui.main, cap.p, ...ui.side, ...ui.pills]) if (p) { p.a = (FL || ui.lifting || (p.pill && worldFade > .3)) && p !== cap.p ? 0 : Math.min(1, p.a + dt * (p === cap.p ? 4 : 2.4)); p.k = (p.k == null ? 1 : p.k) + ((faint && (p.low || p.off) ? .1 : 1) - (p.k == null ? 1 : p.k)) * Math.min(1, dt * 9); p.me.material.opacity = p.a * p.k; }
@@ -1342,7 +1369,10 @@ var VR = (() => {
   function world(dt) {
     CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
     pose(); padsFrame(dt);
-    const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; for (const s of G2.sheets) if (s.glow) s.glow.material.opacity = .72; }   /* без мигания подсветки */
+    const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; const vz = -(G2.R || 6) * (G2.sheets.some(s => s.y < 0) ? .12 : .3);
+      for (const s of G2.sheets) { if (s.glow) s.glow.material.opacity = .72;      /* без мигания подсветки */
+        /* лист под взглядом подаётся к вам и становится крупнее — так его можно прочитать */
+        const p = s.g.position, dz = p.z - vz, k = 1 - .24 * s.h; p.set(p.x * k, p.y, vz + dz * k); s.g.scale.setScalar(1 + .14 * s.h); } }
     pose(); ui.h.quaternion.copy(H.q);
   }
   /* если телефон не успевает, понижаем чёткость, а не плавность */
