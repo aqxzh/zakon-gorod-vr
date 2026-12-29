@@ -977,7 +977,10 @@ var VR = (() => {
          Цвет окна (красное, оранжевое, светлое) остаётся — по нему видно состояние закона */
       gm.fragmentShader = gm.fragmentShader.replace('float br=.5+.5*sin(uT*1.7+vP.y*3.9);', 'float br=.35;')
         .replace('mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s)', 'mix(vec3(.46,.45,.42),vec3(.58,.57,.52),s)')
-        .replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8');
+        .replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8')
+        /* новая версия сайта: окна «раскаляются» и гаснут раз в 1,5 с — в очках держим ровный цвет */
+        .replace('float br=blink(vP.y);', 'float br=.35;')
+        .replace('mix(vC*.2,mix(hot(vC),core(vC),br*(1.-smoothstep(.05,.62,length(vU)))),br)', 'vC*.8');
       gm.needsUpdate = true; W.halo.visible = false;
       /* выноски сайта (коды ведомств, названия кварталов) — это слой страницы поверх 3D, в очках его не видно: не считаем их зря.
          Узор материалов (камень, плитка, трава) в очках проще — телефон рисует город дважды, для каждого глаза */
@@ -2998,38 +3001,44 @@ function gridPlane(){const ax=LAYOUT.axes.map(a=>new THREE.Vector2(a[0],a[1]).no
 
 /* ================= окна законов ================= */
 const RISK_C=[null,'#dd8230','#c93a2f','#c93a2f'];
+/* Мигание проблемных окон: плавная волна яркости раз в 1,5 с, от почти погашенного до раскалённого.
+   Идёт по реальному времени (uB), поэтому ритм не зависит от частоты кадров; hot — цвет свечения, core — раскалённая середина. */
+const BLINK_T=1.5,BLINKFN=`uniform float uB;float blink(float ph){float b=.5-.5*cos(6.28318*(uB/${BLINK_T.toFixed(2)}-ph*.05));return b*b*(3.-2.*b);}
+  vec3 hot(vec3 c){return c.g<.12?vec3(1.,.016,.012):vec3(1.,.27,.0);}
+  vec3 core(vec3 c){return c.g<.12?vec3(1.,.11,.07):vec3(1.,.50,.05);}`;
+const blinkJs=()=>{const b=.5-.5*Math.cos(TAU*WINM.un.uB.value/BLINK_T);return b*b*(3-2*b);};
 const WINM={};const _m4=new THREE.Matrix4(),_m5=new THREE.Matrix4(),_qq=new THREE.Quaternion(),_Y=new THREE.Vector3(0,1,0);
 function buildWindows(root){
   const n=WIN.length,cA=new Float32Array(n*3),pA=new Float32Array(n*2),hA=new Float32Array(n),sA=new Float32Array(n);
   WIN.forEach((w,i)=>{const r=w.law.risk,c=new THREE.Color(r?RISK_C[r]:'#ffffff');cA.set([c.r,c.g,c.b],i*3);pA.set([r?1:0,(w.law.id*.37)%1*1.6],i*2);sA[i]=SK.indexOf(w.b.sec);w.i=i;});
-  const un={uT:U.uT,uNight:U.uNight,uVeil:U.uVeil,uDims:{value:SK.map(()=>0)},uK:{value:1}};WINM.un=un;
+  const un={uT:U.uT,uNight:U.uNight,uVeil:U.uVeil,uDims:{value:SK.map(()=>0)},uK:{value:1},uB:{value:0}};WINM.un=un;
   const mk=(geom,vs,fs,o)=>{const G=new THREE.InstancedBufferGeometry();G.index=geom.index;for(const k of['position','normal'])G.setAttribute(k,geom.attributes[k]);const at=(k,a,s)=>G.setAttribute(k,new THREE.InstancedBufferAttribute(a,s).setUsage(THREE.DynamicDrawUsage));at('aC',cA,3);at('aP',pA,2);at('aH',hA,1);at('aS',sA,1);
     const q=new THREE.InstancedMesh(G,new THREE.ShaderMaterial({uniforms:un,vertexShader:vs,fragmentShader:fs,...o}),n);q.frustumCulled=false;root.add(q);return q;};
-  const head='attribute vec3 aC;attribute vec2 aP;attribute float aH,aS;varying vec3 vC,vW,vNw;varying vec2 vP,vU;varying float vH,vD;uniform float uDims[6],uK;';
-  const fh=`uniform float uT,uNight;uniform vec3 uVeil;varying vec3 vC,vW,vNw;varying vec2 vP,vU;varying float vH,vD;${DIMFN}${SKYFN}`;
+  const head='attribute vec3 aC;attribute vec2 aP;attribute float aH,aS;varying vec3 vC,vW,vNw;varying vec2 vP,vU;varying float vH,vD;uniform float uDims[6],uK,uT;'+BLINKFN;
+  const fh=`uniform float uT,uNight;uniform vec3 uVeil;varying vec3 vC,vW,vNw;varying vec2 vP,vU;varying float vH,vD;${DIMFN}${SKYFN}${BLINKFN}`;
   WINM.glass=mk(new THREE.BoxGeometry(1,1,1),head+`void main(){vC=aC;vP=aP;vH=aH;vU=position.xy;vD=uDims[int(aS+.5)];mat4 M=modelMatrix*instanceMatrix;vec4 w=M*vec4(position,1.);vW=w.xyz;vNw=mat3(M)*vec3(0.,0.,1.);gl_Position=projectionMatrix*viewMatrix*w;}`,
-    fh+`void main(){float br=.5+.5*sin(uT*1.7+vP.y*3.9);float s=smoothstep(-.5,.5,vU.y);
+    fh+`void main(){float br=blink(vP.y);float s=smoothstep(-.5,.5,vU.y);
       vec3 cl=mix(mix(vec3(.52,.62,.68),vec3(.80,.86,.89),s),mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s),uNight);
-      vec3 c=vP.x>.5?mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br):cl;
+      vec3 c=vP.x>.5?mix(vC*.2,mix(hot(vC),core(vC),br*(1.-smoothstep(.05,.62,length(vU)))),br):cl;
       {vec3 V=normalize(cameraPosition-vW),N=normalize(vNw+vec3(vn(vU*3.+vP.y*9.)-.5,vn(vU*2.6+vP.y*5.)-.5,0.)*.05+vec3(sin(vP.y*37.),sin(vP.y*53.)*.6,sin(vP.y*71.))*.006);float f=.16+.84*pow(1.-max(dot(N,V),0.),4.);
-        c=mix(c,skyRef(reflect(-V,N)),f*mix(1.,.25,uNight)*(1.-vP.x*.72));} // отражение неба; проблемные окна почти не гасим
+        c=mix(c,skyRef(reflect(-V,N)),f*mix(1.,.25,uNight)*(1.-vP.x*mix(.8,1.,br)));} // отражение неба; проблемные окна почти не гасим
       c*=1.-.22*step(abs(vU.y-.16),.018)*(1.-vP.x*.5);
       if(vH>.5&&(abs(vU.x)>.42||abs(vU.y)>.46))c=mix(vec3(.12,.25,.42),vec3(.35,.55,.8),br);
       gl_FragColor=vec4(dimTo(c,uVeil,vD),1.);
       #include <colorspace_fragment>
     }`,{});
   // мягкое свечение вокруг проблемных окон; издалека чуть шире, чтобы каждое было видно
-  WINM.halo=mk(new THREE.PlaneGeometry(1,1),head+`void main(){vC=aC;vP=aP;vH=aH;vU=position.xy*2.;vD=uDims[int(aS+.5)];vec3 p=position;p.xy*=aP.x*uK;gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(p,1.);}`,
-    fh+`void main(){if(vP.x<.5)discard;float br=.5+.5*sin(uT*1.7+vP.y*3.9);float d=length(vU);float a=exp(-d*d*3.2)*(1.-smoothstep(.75,1.,d));
-      gl_FragColor=vec4(mix(vC,vec3(1.,.75,.6),.12),a*(.34+.34*br)*(1.+.35*uNight)*(1.-vD*.85));
+  WINM.halo=mk(new THREE.PlaneGeometry(1,1),head+`void main(){vC=aC;vP=aP;vH=aH;vU=position.xy*2.;vD=uDims[int(aS+.5)];vec3 p=position;p.xy*=aP.x*uK*(.9+1.0*blink(aP.y));gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(p,1.);}`,
+    fh+`void main(){if(vP.x<.5)discard;float br=blink(vP.y);float d=length(vU);float a=(exp(-d*d*7.)*.6+exp(-d*d*2.4)*.62)*(1.-smoothstep(.7,1.,d));
+      gl_FragColor=vec4(mix(hot(vC),core(vC),.8*exp(-d*d*16.)*br),a*br*(1.-vD*.85));
       #include <colorspace_fragment>
     }`,{transparent:true,depthWrite:false});WINM.halo.renderOrder=6;
   // издалека: у каждого проблемного закона своя маленькая точка с постоянным размером на экране
   const pr=WIN.filter(w=>w.law.risk>0),dg=new THREE.BufferGeometry(),dc=[],dp=[],ds=[];pr.forEach((w,i)=>{w.di=i;const c=new THREE.Color(RISK_C[w.law.risk]);dc.push(c.r,c.g,c.b);dp.push((w.law.id*.37)%1*1.6);ds.push(SK.indexOf(w.b.sec));});
   dg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pr.length*3),3).setUsage(THREE.DynamicDrawUsage));dg.setAttribute('aC',new THREE.Float32BufferAttribute(dc,3));dg.setAttribute('aP',new THREE.Float32BufferAttribute(dp,1));dg.setAttribute('aS',new THREE.Float32BufferAttribute(ds,1));WINM.dots=dg;WINM.pr=pr;
   un.uA={value:1};un.uS={value:8};const dm=(f,a)=>{const q=new THREE.Points(dg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthFunc:f,uniforms:{...un,uQ:{value:a}},
-    vertexShader:'attribute vec3 aC;attribute float aP,aS;varying vec3 vC;varying float vB,vD;uniform float uT,uS,uDims[6];void main(){vC=aC;vB=.5+.5*sin(uT*1.7+aP*3.9);vD=uDims[int(aS+.5)];gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=uS*(.8+.35*vB);}',
-    fragmentShader:`varying vec3 vC;varying float vB,vD;uniform float uA,uQ;void main(){float d=length(gl_PointCoord-.5)*2.;float core=1.-smoothstep(.36,.52,d),gl=exp(-d*d*3.4)*(1.-smoothstep(.8,1.,d));float a=max(core*(.78+.22*vB),gl*(.25+.4*vB));gl_FragColor=vec4(mix(vC,vec3(1.,.36,.2)*max(vC.r,.6),.18+.3*vB),a*uA*uQ*(1.-vD*.85));
+    vertexShader:'attribute vec3 aC;attribute float aP,aS;varying vec3 vC;varying float vB,vD;uniform float uT,uS,uDims[6];'+BLINKFN+'void main(){vC=aC;vB=blink(aP);vD=uDims[int(aS+.5)];gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=uS*(.8+.6*vB);}',
+    fragmentShader:`varying vec3 vC;varying float vB,vD;uniform float uA,uQ;${BLINKFN}void main(){float d=length(gl_PointCoord-.5)*2.;float k=mix(1.,.8,vB),co=1.-smoothstep(.36*k,.52*k,d),gl=exp(-d*d*3.4)*(1.-smoothstep(.8,1.,d));float a=max(co*(.75+.25*vB),gl*.5*vB);gl_FragColor=vec4(mix(vC*.25,mix(hot(vC),core(vC),.75*(1.-smoothstep(0.,.3,d))),vB),a*uA*uQ*(1.-vD*.85));
       #include <colorspace_fragment>
     }`}));q.frustumCulled=false;q.renderOrder=7;root.add(q);return q;};WINM.d1=dm(THREE.LessEqualDepth,1);WINM.d2=dm(THREE.GreaterDepth,.3);
   WINM.h=[WINM.glass.geometry.attributes.aH];placeWindows();
@@ -3044,7 +3053,7 @@ function highlight(law){for(const w of WIN){const h=!!law&&w.law===law;if(!!w.hi
 
 /* ================= таблички ведомств на земле ================= */
 /* коды ведомств: поле id из data.json кириллицей */
-const CODE={MNE:'МНЭ',MF:'МФ',MTI:'МТИ',MSH:'МСХ',MTS:'МТС',MTSZN:'МТСЗН',MKI:'МКИ',MP:'МП',MZ:'МЗ',MNVO:'МНВО',MAI:'МИИЦР',ME:'МЭ',MPS:'МПС',MT:'МТ',MEPR:'МЭПР',MWR:'МВР',MVD:'МВД',MO:'МО',MCHS:'МЧС',MJ:'МЮ',MID:'МИД',GOS:'ГОС'};
+const CODE={MNE:'МНЭ',MF:'МФ',MTI:'МТИ',MSH:'МСХ',MTS:'МТС',MTSZN:'МТСЗН',MKI:'МКИ',MP:'МП',MZ:'МЗ',MNVO:'МНВО',MAI:'МИИЦР',ME:'МЭ',MPS:'МПС',MT:'МТ',MEPR:'МЭПР',MWR:'МВРИ',MVD:'МВД',MO:'МО',MCHS:'МЧС',MJ:'МЮ',MID:'МИД',GOS:'ГОС'};
 const SIGN={list:[],q:[],on:true,a:1},SIGNX={GOS:-13,MKI:-10,MO:-6.5,MTSZN:-2.6,MID:-11,MF:1.6,MTI:-14,MCHS:-6,ME:5,MWR:-13,MNVO:2,MNE:9,MZ:-7,MSH:-1,MT:-22,MEPR:-9,MPS:4,MVD:-3,MP:3,MAI:6,MTS:0,MJ:-9.5};
 const QA={LAW:-113,SFT:-30,INF:44,ECO:136,SOC:211};   // где от края сектора отходит выноска, градусы
 const NS='http://www.w3.org/2000/svg';
@@ -3369,7 +3378,7 @@ function snapCity(){stepWorld(0,true);R3.setRenderTarget(G.rt);R3.clear();R3.ren
 function leaveGal(){if(!G.on)return;G.on=false;$('#call').hidden=false;clearGal();}
 function galTheme(){if(!G.scene)return;G.bg.material.uniforms.uV.value.set(S0.dark?'#20242c':'#dcdee3');G.bg.material.uniforms.uA.value=S0.dark?.76:.7;G.sheets.forEach(s=>s.page.material.color.set(S0.dark?'#e9e5ee':'#ffffff'));}
 function stepGal(dt){const k=1-Math.exp(-dt*8);G.yaw+=(G.goalYaw-G.yaw)*k;G.z+=(G.goalZ-G.z)*k;G.pitch+=(G.goalPitch-G.pitch)*k;G.grp.rotation.y=G.yaw;G.cam.position.set(0,G.pitch*G.R*.9,G.z);G.cam.lookAt(0,-G.pitch*.6,-G.R);
-  for(const s of G.sheets){const to=G.hot===s?1:0;s.h+=(to-s.h)*Math.min(1,dt*10);const r=s.R-s.h*.38;s.g.position.set(Math.sin(s.a)*r,s.y,-Math.cos(s.a)*r);if(s.glow)s.glow.material.opacity=.5+.42*(.5+.5*Math.sin(clock*1.9+s.law.id));}}
+  for(const s of G.sheets){const to=G.hot===s?1:0;s.h+=(to-s.h)*Math.min(1,dt*10);const r=s.R-s.h*.38;s.g.position.set(Math.sin(s.a)*r,s.y,-Math.cos(s.a)*r);if(s.glow)s.glow.material.opacity=.3+.7*blinkJs();}}
 function pickSheet(x,y){G.scene.updateMatrixWorld();G.cam.updateMatrixWorld();setRay(x,y,G.cam);const h=ray.intersectObjects(G.sheets.map(s=>s.page),false)[0];return h?h.object.userData.s:null;}
 
 /* ================= тема, качество, цикл ================= */
@@ -3388,12 +3397,12 @@ function stepWorld(dt,first){const t=clock;U.uT.value=t;for(let i=tw.length-1;i>
   if(dirtyW){placeWindows();R3.shadowMap.needsUpdate=true;dirtyW=0;}
   for(const b of blds)if(b.sink<.99)for(const f of b.anim)f(t,dt);
   stepLife(t,dt,first);
-  const px=1.1*H()/(2*view.dist*Math.tan(rad(FOV/2)));WINM.un.uK.value=lerp(1.5,1,smooth(clamp((px-3)/9,0,1)));{const a=1-smooth(clamp((px-8)/5,0,1));WINM.un.uA.value=a;WINM.un.uS.value=clamp(5.5+px*1.0,8.5,13)*R3.getPixelRatio();WINM.d1.visible=a>.01;const h=1-smooth(clamp((px-4.6)/1.4,0,1));WINM.d2.visible=h>.01;WINM.d2.material.uniforms.uQ.value=.3*h;}stepSigns(view,H()/(2*view.dist*Math.tan(rad(FOV/2))),dt,first);
+  const px=1.1*H()/(2*view.dist*Math.tan(rad(FOV/2)));WINM.un.uK.value=lerp(.64,1,smooth(clamp((px-3)/9,0,1)));{const a=1-smooth(clamp((px-8)/5,0,1));WINM.un.uA.value=a;WINM.un.uS.value=clamp(5.5+px*1.0,8.5,13)*R3.getPixelRatio();WINM.d1.visible=a>.01;const h=1-smooth(clamp((px-4.6)/1.4,0,1));WINM.d2.visible=h>.01;WINM.d2.material.uniforms.uQ.value=.3*h;}stepSigns(view,H()/(2*view.dist*Math.tan(rad(FOV/2))),dt,first);
   scene.fog.near=Math.max(130,view.dist*1.0);scene.fog.far=scene.fog.near+520+view.dist*.55;stepHi(dt);}
 function draw(){if(G.on)R3.render(G.scene,G.cam);else{const s=Q[quality].sh;if(s&&frame%s===0)R3.shadowMap.needsUpdate=true;R3.render(scene,cam);}}
-function step(dt){frame++;clock+=dt;if(G.on){for(let i=tw.length-1;i>=0;i--){const o=tw[i];if(o.dead){tw.splice(i,1);continue;}o.t+=dt/o.d;o.f(clamp(o.t,0,1));if(o.t>=1)tw.splice(i,1);}stepGal(dt);}else{stepCam(dt);stepWorld(dt);stepLabels();if(S0.spot&&!$('#spot').hidden){const w=S0.spotW,p=w.b.g.localToWorld(V3(w.x,w.y+w.b.fy(w.f)-w.f*w.b.fh,w.z)).project(cam),e=$('#spot'),x=(p.x+1)/2*W(),y=(1-p.y)/2*H();e.style.transform=mobile()?`translate(${(W()-e.offsetWidth)/2}px,${H()-e.offsetHeight-20}px)`:`translate(${clamp(x+46,10,W()-e.offsetWidth-80)}px,${clamp(y-e.offsetHeight/2,90,H()-e.offsetHeight-20)}px)`;}}
+function step(dt,real=dt){frame++;clock+=dt;WINM.un.uB.value=(WINM.un.uB.value+real)%(BLINK_T*600);if(G.on){for(let i=tw.length-1;i>=0;i--){const o=tw[i];if(o.dead){tw.splice(i,1);continue;}o.t+=dt/o.d;o.f(clamp(o.t,0,1));if(o.t>=1)tw.splice(i,1);}stepGal(dt);}else{stepCam(dt);stepWorld(dt);stepLabels();if(S0.spot&&!$('#spot').hidden){const w=S0.spotW,p=w.b.g.localToWorld(V3(w.x,w.y+w.b.fy(w.f)-w.f*w.b.fh,w.z)).project(cam),e=$('#spot'),x=(p.x+1)/2*W(),y=(1-p.y)/2*H();e.style.transform=mobile()?`translate(${(W()-e.offsetWidth)/2}px,${H()-e.offsetHeight-20}px)`:`translate(${clamp(x+46,10,W()-e.offsetWidth-80)}px,${clamp(y-e.offsetHeight/2,90,H()-e.offsetHeight-20)}px)`;}}
   if(frame%2===0)stepHover();}
-function loop(now){if(!window.city.pause){const ms=now-last;last=now;const busy=!$('#vCard').hidden||!$('#vReg').hidden;if(ms<400&&!busy)adapt(ms);if(!busy||frame%4===0||flight){step(Math.min(.05,ms/1000));draw();}else frame++;}requestAnimationFrame(loop);}
+function loop(now){if(!window.city.pause){const ms=now-last;last=now;const busy=!$('#vCard').hidden||!$('#vReg').hidden;if(ms<400&&!busy)adapt(ms);if(!busy||frame%4===0||flight){step(Math.min(.05,ms/1000),Math.min(1,ms/1000));draw();}else frame++;}requestAnimationFrame(loop);}
 
 async function boot(){
   try{if(window.__DATA)DATA=window.__DATA;else{const r=await fetch('data.json');if(!r.ok)throw 0;DATA=await r.json();}}catch(e){return bootFail('Не удалось прочитать data.json','Положите <code>index.html</code> и <code>data.json</code> в одну папку и откройте её через локальный сервер, например: <code>python3 -m http.server</code>, затем адрес <code>localhost:8000</code>.');}
