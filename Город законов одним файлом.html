@@ -684,6 +684,8 @@ const VRVoice = (() => {
 
     /* — режим очков и звук — */
     if (has('(вы[йи]|выход|вылез|сним|сня|законч|выключ|отключ|убер|убра|хватит|стоп|останов).*(очк|вр( |$)|vr|шлем|виар|режим)') || has('^(сними|снимите|снимай) (это|с меня|очки)|^(все |ну )*(до свидания|пока|прощай|сау бол)( |$)') || has('^(все |ну |так |я |мы )*(выход|выйти|выходим|закончил|закончила|закончили|закончить|хватит|заканчиваем)( все)?$') || has('(хочу|надо|можно|давай|как) (выйти|выход)$|законч[а-я]* (просмотр|показ|прогулк)')) return { act: 'exit' };
+    if (has('(выключ|отключ|убер|убра|останов)[а-я]* (это )?(мига|мерца)|не (надо )?мига|без мигани|хватит мига|(перестань|прекрат)[а-я]* мига')) return { act: 'blinkoff' };
+    if (has('(включ|верни)[а-я]* (обратно )?(мига|мерца)|пусть мига')) return { act: 'blinkon' };
     if (has('(выключ|отключ|убер|убра)[а-я]* (все )?(звуки|щелч|эффект|шорох|шум)|без (звуков|щелчков)|не надо (звуков|щелчков)')) return { act: 'sfxoff' };
     if (has('(включ|верни)[а-я]* (звуки|щелч|эффект|шорох)')) return { act: 'sfxon' };
     if (has('двои|кос[яи]т|косоглаз|глаза (болят|устал|тянет|тянут|режет|напряга|разъезжа|сводит)|глазам (тяжело|неудобно|больно|неприятно)|(настро|провер)[а-я]* (очк|картинк|линз|глаз)|удобно (ли )?глазам|картинки (не )?(совпада|сходятся|расходятся)')) return { act: 'fit' };
@@ -793,12 +795,13 @@ var VR = (() => {
   const zak = n => `${n} ${plural(n, 'закон', 'закона', 'законов')}`;
 
   /* ——— настройки: хранятся на телефоне ——— */
-  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 3, lens: true, voice: true, sound: true, quiet: false, seen: false, taught: false, taught2: false, fly: true, sfx: true, fit: false };
+  const KEY = 'gorod-vr', DEF = { depth: 1, gap: 0, near: 1, dwell: 3, lens: true, voice: true, sound: true, quiet: false, seen: false, taught: false, taught2: false, fly: true, sfx: true, fit: false, blink: true };
   let C = { ...DEF };
   try { C = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
   if (!C.v7) { C.v7 = 1; C.dwell = 3; C.voice = C.sound = true; C.quiet = false; }      /* взгляд 3 секунды, микрофон включён */
   if (!C.v11) { C.v11 = 1; C.taught2 = false; }
   if (!C.v19) { C.v19 = 1; C.v18 = 1; C.fly = true; }      /* перелёты вернулись — короче и мягче */                                          /* новый сайт — обучение один раз заново */
+  if (!C.v25) { C.v25 = 1; C.blink = true; }      /* окна мигают, как на новом сайте, только мягче */
   if (!C.v23) { C.v23 = 1; C.sfx = true; C.fit = false; }      /* тихие звуки и проверка «удобно ли глазам» — один раз при входе */
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) {} };
   const DEPTH = [0, .5, 1], DEPTHN = ['нет', 'слабый', 'средний'], NEARD = [2.8, 2.2, 1.75], NEARN = ['дальше', 'обычно', 'ближе'], DWELLS = [2, 2.5, 3, 3.5];
@@ -973,26 +976,34 @@ var VR = (() => {
       keep.hid = []; const hide = o => { if (o && o.isObject3D && o.visible) { o.visible = false; keep.hid.push(o); } else if (o && typeof o === 'object' && !o.isObject3D) Object.values(o).forEach(hide); };
       [CT.LIFE.mesh, CT.LIFE.pm, CT.LIFE.steam, CT.LIFE.sm].forEach(hide);
       keep.sh = []; CT.scene.traverse(o => { if (o.isLight && o.castShadow) { o.castShadow = false; keep.sh.push(o); } });
-      /* в очках окна не мигают и не светятся: на сайте мерцание и ореол красиво, а в линзах это как пожар и режет глаза.
-         Цвет окна (красное, оранжевое, светлое) остаётся — по нему видно состояние закона */
-      gm.fragmentShader = gm.fragmentShader.replace('float br=.5+.5*sin(uT*1.7+vP.y*3.9);', 'float br=.35;')
-        .replace('mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s)', 'mix(vec3(.46,.45,.42),vec3(.58,.57,.52),s)')
-        .replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8')
-        /* новая версия сайта: окна «раскаляются» и гаснут раз в 1,5 с — в очках держим ровный цвет */
-        .replace('float br=blink(vP.y);', 'float br=.35;')
-        .replace('mix(vC*.2,mix(hot(vC),core(vC),br*(1.-smoothstep(.05,.62,length(vU)))),br)', 'vC*.8');
-      gm.needsUpdate = true; W.halo.visible = false;
+      keep.hfs = W.halo.material.fragmentShader; winLook();
       /* выноски сайта (коды ведомств, названия кварталов) — это слой страницы поверх 3D, в очках его не видно: не считаем их зря.
          Узор материалов (камень, плитка, трава) в очках проще — телефон рисует город дважды, для каждого глаза */
       if (CT.SIGN) { keep.sig = CT.SIGN.on; CT.SIGN.on = false; }
       if (CT.UP && CT.UP.uTexOn) { keep.tex = CT.UP.uTexOn.value; CT.UP.uTexOn.value = Math.min(1, keep.tex); }
     } else if (keep) {
-      const W = CT.WINM, gm = W.glass.material; gm.fragmentShader = keep.fs; gm.needsUpdate = true; W.halo.visible = keep.halo;
+      const W = CT.WINM, gm = W.glass.material; gm.fragmentShader = keep.fs; gm.needsUpdate = true; W.halo.visible = keep.halo; W.halo.material.fragmentShader = keep.hfs; W.halo.material.needsUpdate = true;
       if (CT.SIGN && keep.sig != null) CT.SIGN.on = keep.sig; if (CT.UP && keep.tex != null) CT.UP.uTexOn.value = keep.tex;
       keep.hid.forEach(o => { o.visible = true; }); keep.sh.forEach(o => { o.castShadow = true; }); R3.shadowMap.needsUpdate = true;
       G.bg.visible = keep.bg; G.scene.background = keep.gbg; keep = null;
     }
   }
+  /* окна в очках. «Мигание: да» — как на новом сайте: проблемные окна раз в 1,5 с плавно разгораются красным или оранжевым
+     и снова темнеют, со свечением вокруг. Но мягче: окно не гаснет совсем, свечение вдвое слабее и меньше — в линзах это
+     смотрится спокойно и не режет глаза. «Мигание: нет» — ровный цвет без свечения.
+     Обычные окна вечером — серые, а не жёлтые: так проблемные видно сразу */
+  function winLook() {
+    if (!keep || keep.fs == null) return;
+    const W = CT.WINM, gm = W.glass.material, hm = W.halo.material;
+    let fs = keep.fs.replace('mix(vec3(.86,.60,.30),vec3(.98,.80,.50),s)', 'mix(vec3(.46,.45,.42),vec3(.58,.57,.52),s)');
+    if (C.blink) fs = fs.replace('float br=blink(vP.y);', 'float br=.3+.7*blink(vP.y);');
+    else fs = fs.replace('float br=blink(vP.y);', 'float br=.35;').replace('float br=.5+.5*sin(uT*1.7+vP.y*3.9);', 'float br=.35;')
+      .replace('mix(vC*.2,mix(hot(vC),core(vC),br*(1.-smoothstep(.05,.62,length(vU)))),br)', 'vC*.8').replace('mix(vC*.86,mix(vC,vec3(1.,.82,.7),.16)*1.12,br)', 'vC*.8');
+    gm.fragmentShader = fs; gm.needsUpdate = true;
+    hm.fragmentShader = keep.hfs.replace('a*br*(1.-vD*.85)', 'a*br*.5*(1.-vD*.85)'); hm.needsUpdate = true;
+    W.halo.visible = !!C.blink && keep.halo !== false && keep.hfs.indexOf('blink') >= 0;
+  }
+  const blinkNow = () => { const u = CT.WINM.un && CT.WINM.un.uB; if (!u) return .5; const b = .5 - .5 * Math.cos(Math.PI * 2 * u.value / 1.5); return b * b * (3 - 2 * b); };
   const galBg = () => { if (CT.G.scene.background && CT.G.scene.background.isColor) CT.G.scene.background.set(CT.dark ? '#262b34' : '#cfd3da'); };
 
   /* ═══ голова ═══
@@ -1935,7 +1946,7 @@ var VR = (() => {
         S('Объём', DEPTHN[C.depth], () => { C.depth--; }, () => { C.depth++; }, C.depth <= 0, C.depth >= 2),
         S('Карточки', NEARN[C.near], () => { C.near--; }, () => { C.near++; }, C.near <= 0, C.near >= 2),
         S('Взгляд', String(C.dwell).replace('.', ',') + ' с', () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) - 1]; }, () => { C.dwell = DWELLS[DWELLS.indexOf(C.dwell) + 1]; }, C.dwell <= 2, C.dwell >= 3.5),
-        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' }), B('sfx', C.sfx ? 'Звуки: да' : 'Звуки: нет', () => { C.sfx = !C.sfx; tune(); if (C.sfx) { sfxUnlock(); sfx('pick'); } }, { rep: 1, tip: 'Тихий щелчок при выборе и шорох в перелёте' })] }, { k: 'btns', l: [B('fitgo', 'Проверить, удобно ли глазам', () => show({ s: 'fit' }), { tip: 'Крестик вдали: один он или двоится' })] }, { k: 'btns', l: [B('day', CT.dark ? 'Сделать день' : 'Сделать вечер', () => setDay(CT.dark), { rep: 1, tip: 'Светлый или вечерний город, как кнопка на сайте' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly', 'sfx'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
+        { k: 'gap', h: 6 }, { k: 'btns', l: [B('lens', C.lens ? 'Линзы: да' : 'Линзы: нет', () => { C.lens = !C.lens; tune(); }, { rep: 1 }), B('fly', C.fly ? 'Полёт: да' : 'Полёт: нет', () => { C.fly = !C.fly; tune(); }, { rep: 1, tip: 'Плавно перелетать или сразу оказаться на месте' }), B('blink', C.blink ? 'Мигать: да' : 'Мигать: нет', () => { C.blink = !C.blink; winLook(); tune(); }, { rep: 1, tip: 'Проблемные окна мягко разгораются и темнеют, как на сайте' }), B('sfx', C.sfx ? 'Звуки: да' : 'Звуки: нет', () => { C.sfx = !C.sfx; tune(); if (C.sfx) { sfxUnlock(); sfx('pick'); } }, { rep: 1, tip: 'Тихий щелчок при выборе и шорох в перелёте' })] }, { k: 'btns', l: [B('fitgo', 'Проверить, удобно ли глазам', () => show({ s: 'fit' }), { tip: 'Крестик вдали: один он или двоится' })] }, { k: 'btns', l: [B('day', CT.dark ? 'Сделать день' : 'Сделать вечер', () => setDay(CT.dark), { rep: 1, tip: 'Светлый или вечерний город, как кнопка на сайте' }), B('def', 'Сбросить', () => { ['depth', 'gap', 'near', 'dwell', 'lens', 'fly', 'sfx', 'blink'].forEach(k => { C[k] = DEF[k]; }); tune(); }, { rep: 1 }), bk()] }],
         say: 'Глаза. Если двоится, меняйте картинки' };
     },
     help: () => ({ b: [{ k: 'title', t: 'Помощь' }, { k: 'line', t: INTRO.help, s: 40, c: COL.sub, max: 2 }, { k: 'gap', h: 6 }, { k: 'line', t: 'Голосом назовите здание, этаж или тему. Скажите «расскажи», и я расскажу. «Обойди город» — посмотреть с другой стороны.', s: 38, max: 3 }, { k: 'gap', h: 14 },
@@ -2228,6 +2239,7 @@ var VR = (() => {
     if (a === 'side') return sideGo(i.d);
     if (a === 'where') { const t = G.now; if (cur.s !== 'city' && cur.s !== 'house' && cur.s !== 'guide' && cur.s !== 'dir' && cur.s !== 'in') return note(ui.main ? ui.main.texts[0] : 'Вы на главной'); if (t && t.label) return note(cut(t.label, 10)); return note(place.k === 'in' ? `${place.t.m.short}, этаж ${place.f + 1}: ${place.t.subs[place.f].name}` : place.t ? place.t.m.short : place.d ? place.d.name : 'Вы над городом'); }
     if (a === 'open') { if (V.maybe && now2() - V.maybe.t < 9000) { const m = V.maybe.a; V.maybe = null; return run(m, ''); } const t = G.now; if (t && t.key) { G.t = t; return fire(); } if (cur.s === 'tour') return step(1); if (cur.s === 'list') return step(1, true); if (cur.s === 'house' || cur.s === 'in') return allHere(); if (cur.s === 'law') return press('more'); if (cur.s === 'ans' || cur.s === 'ideas') { const h = ui.main.hits.find(x => x.b.k === 'row') || ui.main.hits[0]; return h.b.go(); } if (cur.s === 'guide') return step(1); return note('Посмотрите на здание и скажите «открой»'); }
+    if (a === 'blinkoff' || a === 'blinkon') { C.blink = a === 'blinkon'; save(); winLook(); if (cur && cur.s === 'eyes') show(cur, 'same'); return caption(C.blink ? 'Окна мигают' : 'Окна не мигают', 3); }
     if (a === 'sfxoff') { C.sfx = false; save(); if (cur && /^(eyes|fit)$/.test(cur.s)) show(cur, 'same'); return caption('Звуки выключены', 3); }
     if (a === 'sfxon') { C.sfx = true; save(); sfxUnlock(); sfx('pick'); if (cur && /^(eyes|fit)$/.test(cur.s)) show(cur, 'same'); return caption('Звуки включены', 3); }
     if (a === 'fit') return cur && cur.s === 'fit' ? tell() : show({ s: 'fit' });
@@ -2356,7 +2368,7 @@ var VR = (() => {
     CT.step(dt); CT.WINM.d1.visible = CT.WINM.d2.visible = false;      /* без мигающих точек над окнами */
     corrFrame(dt); pose(); padsFrame(dt); signsFrame(dt);
     const G2 = CT.G; if (G2.on) { G2.goalYaw = G2.yaw = 0; G2.grp.rotation.y = 0; const vz = -(G2.R || 6) * (G2.sheets.some(s => s.y < 0) ? .12 : .3);
-      for (const s of G2.sheets) { if (s.glow) s.glow.material.opacity = .72;      /* без мигания подсветки */
+      for (const s of G2.sheets) { if (s.glow) s.glow.material.opacity = C.blink ? .42 + .4 * blinkNow() : .72;      /* без мигания подсветки */
         /* лист под взглядом подаётся к вам и становится крупнее — так его можно прочитать */
         const p = s.g.position, dz = p.z - vz, k = 1 - .24 * s.h; p.set(p.x * k, p.y, vz + dz * k); s.g.scale.setScalar(1 + .14 * s.h); } }
     pose(); ui.h.quaternion.copy(H.q);
